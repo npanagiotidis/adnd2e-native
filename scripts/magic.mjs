@@ -1,3 +1,4 @@
+import {restPatch} from "./party.mjs";
 import {classLevel} from "./core.mjs";
 import {castHint} from "./spells.mjs";
 import {automatic,dispatch} from "./play.mjs";
@@ -177,7 +178,7 @@ async function longRest(){
  for(const i of ids){
   const a=party[i];
   try{
-   await a.update({"system.training.used":[],"system.training.song":"","system.magic.open":true,"system.magic.rested":true});
+   await a.update(restPatch());
    completed.push(a.name);
   }catch(error){ui.notifications.error(a.name+" — "+error.message)}
  }

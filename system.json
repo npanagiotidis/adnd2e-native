@@ -2,7 +2,7 @@
   "id": "adnd2e-native",
   "title": "AD&D 2nd Edition Native",
   "description": "A native Foundry Virtual Tabletop system for AD&D 2nd Edition.",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "compatibility": {
     "minimum": "14",
     "verified": "14",
@@ -37,5 +37,5 @@
   },
   "primaryTokenAttribute": "resources.hitPoints",
   "manifest": "https://github.com/npanagiotidis/adnd2e-native/releases/latest/download/system.json",
-  "download": "https://github.com/npanagiotidis/adnd2e-native/releases/download/v0.17.1/system.zip"
+  "download": "https://github.com/npanagiotidis/adnd2e-native/releases/download/v0.18.0/system.zip"
 }

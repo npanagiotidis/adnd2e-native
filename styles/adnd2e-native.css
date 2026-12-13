@@ -100,3 +100,14 @@
 .ledger .condition-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:6px 0}
 .ledger .condition-fields label{display:grid;gap:4px}
 .ledger .condition-fields :is(input,select){width:100%;min-width:0}
+
+#adnd2e-party .party-body {display:grid;gap:12px;padding:4px;min-width:0}
+#adnd2e-party .party-list {max-height:48vh;overflow:auto}
+#adnd2e-party table {width:100%;margin:0}
+#adnd2e-party :is(th,td) {padding:8px;text-align:center}
+#adnd2e-party :is(th,td):nth-child(2) {text-align:left;overflow-wrap:anywhere;max-width:230px}
+#adnd2e-party small {display:block;opacity:.82;line-height:1.45}
+#adnd2e-party input[type=number] {width:96px;text-align:right}
+#adnd2e-party .party-actions {display:flex;flex-wrap:wrap;gap:8px}
+#adnd2e-party button {flex:1 0 max-content}
+#adnd2e-party [role=status] {white-space:pre-line;overflow:auto;max-height:18vh;line-height:1.5}

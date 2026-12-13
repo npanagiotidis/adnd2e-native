@@ -1,3 +1,4 @@
+import {registerParty} from "./party.mjs";
 import {prepareLoad,registerLoad} from "./load.mjs";
 import {hpMaximum} from "./abilities.mjs";
 import {initiativeConfig} from "./spells.mjs";
@@ -183,6 +184,7 @@ const RuleEngine = {
 };
 
 Hooks.once("init", () => {
+  registerParty();
   initiativeConfig();
   if(!CONFIG.statusEffects.some(s=>s.id==="petrified"))CONFIG.statusEffects.push({id:"petrified",name:"Petrified",img:"icons/svg/statue.svg"});
   registerLoad();

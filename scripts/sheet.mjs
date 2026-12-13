@@ -1,8 +1,9 @@
+import {dayRations} from "./party.mjs";
 import {career,grantXP,rollPath,correctPath,beginDual} from "./careers.mjs";
 import {advancement,levelUp} from "./advancement.mjs";
 import {catalog as equipment} from "./gear.mjs";
 import {rules,containers,inventoryRows,relocate} from "./load.mjs";
-const catalog=[...equipment,...containers];
+const catalog=[...equipment,...containers,dayRations];
 import {equip,worn,equipmentAC,weaponDamage} from "./items.mjs";
 import {conditionRows,conditions} from "./conditions.mjs";
 import {conditionAction,connect,dispatch,actionLocal,playView,blocked} from "./play.mjs";
