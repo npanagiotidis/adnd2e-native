@@ -111,3 +111,11 @@
 #adnd2e-party .party-actions {display:flex;flex-wrap:wrap;gap:8px}
 #adnd2e-party button {flex:1 0 max-content}
 #adnd2e-party [role=status] {white-space:pre-line;overflow:auto;max-height:18vh;line-height:1.5}
+
+#adnd2e-party .party-clock {display:grid;gap:8px;padding:12px;border:1px solid var(--color-border-light-2,#94856d);border-radius:5px}
+#adnd2e-party time {float:right;font-weight:600;font-variant-numeric:tabular-nums}
+#adnd2e-party .party-list {max-height:38vh}
+#adnd2e-party .party-body {overflow:auto}
+#adnd2e-party [data-timers]:not(:empty) {font-weight:600;margin-top:3px}
+#adnd2e-party [data-bed] {white-space:nowrap}
+#adnd2e-party [data-rest]:not(:empty) {cursor:help;text-decoration:underline dotted}

@@ -19,7 +19,7 @@ await applyParty(a,"rest");
 assert.equal(a.patch["system.magic.rested"],true);
 assert.equal(a.patch["system.magic.open"],true);
 assert.deepEqual(a.patch["system.training.used"],[]);
-assert.equal(Object.keys(a.patch).length,4);
+assert.equal(a.patch["flags.adnd2e-native.lastRest"],0);
 const food=(name,quantity,extra={})=>({type:"equipment",name,system:{quantity,...extra},async update(p){this.system.quantity=p["system.quantity"]}});
 const bag={...food("Backpack",1,{ground:true,capacity:10}),id:"bag"};
 items.push(bag,food("Day Rations",5,{bag:"bag"}),food("Day Rations",2,{ground:true}),food("Water",3),food("Iron Rations",1),food("Lunch",1,dayRations.system));
@@ -36,6 +36,7 @@ globalThis.foundry={applications:{api:{ApplicationV2:class{render(){panel=this;t
 globalThis.CONST={KEYBINDING_PRECEDENCE:{PRIORITY:0}};
 globalThis.document={activeElement:null};
 Object.assign(game,{ready:true,actors:{contents:[a,b,npc]},users:{contents:users},keybindings:{register:(_s,_k,c)=>binding=c}});
+globalThis.CONFIG={time:{}};globalThis.Hooks={on(){}};
 registerParty();
 assert.equal(binding.editable[0].key,"KeyP");
 assert.equal(binding.restricted,true);

@@ -1,11 +1,7 @@
 // Serialize GM actions and their undo so simultaneous damage cannot use the same old HP.
 const ns="adnd2e-native";
-let pending=Promise.resolve();
-export function queue(fn){
- const result=pending.then(fn);
- pending=result.catch(()=>{});
- return result;
-}
+import {queue} from "./queue.mjs";
+export {queue};
 const fields=["training.exceptional","magic.known","magic.schools","training.initialCon","training.revived","training.conLoss","training.failedRevival","training.bedDays","resources.hitPoints.value","training.round","training.strikes","training.used","training.weekly","training.song","training.magicalYears","magic.prepared"];
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function snapshot(a){

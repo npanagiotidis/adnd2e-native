@@ -178,7 +178,7 @@ async function longRest(){
  for(const i of ids){
   const a=party[i];
   try{
-   await a.update(restPatch());
+   await a.update(restPatch(a));
    completed.push(a.name);
   }catch(error){ui.notifications.error(a.name+" — "+error.message)}
  }

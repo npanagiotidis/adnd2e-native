@@ -1,8 +1,10 @@
+import {clockHTML,bindClock,registerClock,restRecord,mealReset} from "./calendar.mjs";
+import {queue} from "./queue.mjs";
 import {grantXP} from "./careers.mjs";
 import {onGround} from "./load.mjs";
 
 export const dayRations={name:"Day Rations",type:"equipment",system:{quantity:1,kind:"day-ration",weight:1,price:0}};
-export const restPatch=()=>({"system.training.used":[],"system.training.song":"","system.magic.open":true,"system.magic.rested":true});
+export const restPatch=a=>({...restRecord(a),"system.training.used":[],"system.training.song":"","system.magic.open":true,"system.magic.rested":true});
 export function roster(actors,users){
  const members=new Map();
  for(const user of users){
@@ -29,13 +31,15 @@ export async function applyParty(a,action,amount){
   return "+"+amount+" XP (total "+patch["system.identity.experience"]+")";
  }
  if(action==="rest"){
-  await a.update(restPatch());
+  await a.update(restPatch(a));
   return "Rested";
  }
  if(action==="eat"){
   const [item]=stacks(a);
   if(!item)throw Error("No carried Day Rations");
   const remaining=supplies(a)-1;
+  const reset=mealReset(a);
+  if(Object.keys(reset).length)await a.update(reset);
   await item.update({"system.quantity":item.system.quantity-1});
   return "1 ration consumed ("+remaining+" left)";
  }
@@ -46,26 +50,29 @@ const esc=v=>foundry.utils.escapeHTML(String(v));
 const labels={xp:"Award XP",rest:"Long Rest",eat:"Consume Provisions"};
 export function registerParty(){
  let panel;
+ registerClock(()=>roster(game.actors.contents,game.users.contents),()=>{if(panel?.rendered)panel.refreshClock?.()},stacks);
  class Party extends foundry.applications.api.ApplicationV2 {
-  static DEFAULT_OPTIONS={id:"adnd2e-party",window:{title:"Party",icon:"fa-solid fa-users",resizable:true},position:{width:720,height:"auto"}};
+  static DEFAULT_OPTIONS={id:"adnd2e-party",window:{title:"Party",icon:"fa-solid fa-users",resizable:true},position:{width:890,height:"auto"}};
   async _renderHTML(){
    this.members=roster(game.actors.contents,game.users.contents);
    const assigned=this.members.some(m=>m.players.length);
    const rows=this.members.map(({actor:a,players},i)=>`
     <tr data-member="${i}">
      <td><input type="checkbox" aria-label="Select ${esc(a.name)}" ${players.length||!assigned?"checked":""}></td>
-     <td><strong>${esc(a.name)}</strong><small>${esc(players.join(", ")||"Player-owned")}</small></td>
+     <td><strong>${esc(a.name)}</strong><small>${esc(players.join(", ")||"Player-owned")}</small><small data-rest></small><small data-timers></small></td>
      <td data-total>${a.system.identity.experience}</td>
      <td><input type="number" aria-label="XP for ${esc(a.name)}" min="0" step="1" placeholder="0"></td>
      <td data-stock>${supplies(a)}</td>
+     <td><input type="checkbox" data-auto="foodSince" aria-label="Auto food for ${esc(a.name)}"></td>
+     <td><input type="checkbox" data-auto="bedSince" aria-label="Bed rest for ${esc(a.name)}"> <span data-bed></span></td>
     </tr>`).join("");
-   return `<section class="party-body">
-    <div class="party-list"><table><thead><tr><th><input type="checkbox" data-all aria-label="Select all"></th><th>Character / Player</th><th>XP</th><th>Add XP</th><th>Day Rations</th></tr></thead>
+   return `<section class="party-body">${clockHTML()}
+    <div class="party-list"><table><thead><tr><th><input type="checkbox" data-all aria-label="Select all"></th><th>Character / Player</th><th>XP</th><th>Add XP</th><th>Rations</th><th>Auto food</th><th>Bed rest</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     ${rows?`<div class="party-actions"><button type="button" data-do="xp"><i class="fa-solid fa-star"></i>Award XP</button>
     <button type="button" data-do="rest"><i class="fa-solid fa-moon"></i>Long Rest</button>
     <button type="button" data-do="eat"><i class="fa-solid fa-utensils"></i>Consume Provisions</button></div>
-    <small>Checked characters only. Rest refreshes daily powers and opens spell preparation. Provisions use 1 carried ration each.</small>`:"<p>Assign a Character to a player or grant player ownership first.</p>"}
+    <small>Left column selects recipients. Long Rest restores daily powers without moving time. Auto food and Bed rest run independently every 24 hours, even with Party closed. Hover over the last rest to see recent dates.</small>`:"<p>Assign a Character to a player or grant player ownership first.</p>"}
     <div role="status"></div></section>`;
   }
   _replaceHTML(html,content){
@@ -82,6 +89,7 @@ export function registerParty(){
    all.onchange=()=>{for(const r of rows)check(r).checked=all.checked;sync()};
    for(const r of rows)check(r).onchange=sync;
    sync();
+   bindClock(this,content,supplies);
    const status=content.querySelector("[role=status]");
    const controls=[...content.querySelectorAll("button,input")];
    for(const button of content.querySelectorAll("[data-do]"))button.onclick=async()=>{
@@ -105,7 +113,7 @@ export function registerParty(){
       if(action==="xp"&&!(amount>0))continue;
       try{
        if(!allowed.has(a.id)||game.actors.get(a.id)!==a)throw Error("Roster changed. Reopen Party.");
-       const result=await applyParty(a,action,amount);
+       const result=await queue(()=>applyParty(a,action,amount));
        if(action==="xp")xp(row).value="";
        row.querySelector("[data-total]").textContent=a.system.identity.experience;
        row.querySelector("[data-stock]").textContent=supplies(a);
@@ -116,7 +124,7 @@ export function registerParty(){
      status.textContent=results.join("\n");
      if(success.length)await ChatMessage.create({content:"<b>"+labels[action]+"</b><br>"+success.map(esc).join("<br>")});
     }catch(e){ui.notifications.error(e.message)}
-    finally{this.busy=false;controls.forEach(c=>c.disabled=false)}
+    finally{this.busy=false;controls.forEach(c=>c.disabled=false);this.refreshClock()}
    };
   }
  }

@@ -1,3 +1,4 @@
+import {recoveryReset} from "./calendar.mjs";
 import {family} from "./core.mjs";
 import {shockChance,survival,hpMaximum} from "./abilities.mjs";
 export {survival};
@@ -25,7 +26,7 @@ export function lifeAction(a,cmd,grant){
   if(cmd==="markDeath")return markDeath(a,grant);
   const t=a.system.training;
   assert(!deaths(a).length&&t.bedDays>0,"No recovery day available.");
-  await a.update({"system.training.bedDays":t.bedDays-1});
+  await a.update({...recoveryReset(a,t.bedDays-1),"system.training.bedDays":t.bedDays-1});
  });
 }
 export async function planRevival(a,b,name,rank){
@@ -69,7 +70,7 @@ export async function revive(a,b,name,plan,dice,grant,say){
   await b.deleteEmbeddedDocuments("ActiveEffect",ids);
   const bed=full?0:Math.max(1,Math.ceil(days));
   await b.update({"system.training.initialCon":initial,"system.training.revived":t.revived+1,
-   "system.training.conLoss":t.conLoss+1,"system.training.bedDays":bed,
+   "system.training.conLoss":t.conLoss+1,"system.training.bedDays":bed,...recoveryReset(b,0),
    "system.resources.hitPoints.value":full?(hpMaximum(b.system,1)??b.system.resources.hitPoints.max):1});
   await say(b,name+" · returned to life · −1 CON · "+(full?"full HP":"1 HP · "+bed+" days of bed rest"));
  }else{
@@ -78,7 +79,7 @@ export async function revive(a,b,name,plan,dice,grant,say){
  }
  if(full){
   const rest=ok?Math.max(1,Math.ceil(b.type==="npc"&&t.hd?t.hd:b.system.identity.level)):0;
-  await a.update({"system.training.magicalYears":a.system.training.magicalYears+3,"system.training.bedDays":rest});
+  await a.update({"system.training.magicalYears":a.system.training.magicalYears+3,"system.training.bedDays":rest,...recoveryReset(a,0)});
   await say(a,"Resurrection · +3 magical years · "+rest+" days of bed rest");
   if(shock){
    const target=shockChance(con(a));
