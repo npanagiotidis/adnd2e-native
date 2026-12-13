@@ -1,0 +1,65 @@
+import {trainingFor} from "./proficiencies.mjs";
+import {physicalDefense,intercept} from "./defenses.mjs";
+import {equipmentAC,profile,worn,validDamage,weaponDamage} from "./items.mjs";
+import {attackMod} from "./traits.mjs";
+import {physical,defense as dexDefense} from "./abilities.mjs";
+function pointBlank(a,target,category,choice){
+ if(choice==="yes"||choice==="no")return choice==="yes";
+ if(!["Bow","Crossbow"].includes(category)||!canvas.ready||!target?.center)return false;
+ const active=a.getActiveTokens();
+ const source=a.token?.object??(active.length===1?active[0]:null);
+ if(!source?.center)return false;
+ const unit=String(canvas.scene?.grid?.units??"").toLowerCase().trim();
+ const scale=({"ft":1,"ft.":1,feet:1,foot:1,yd:3,yards:3,m:1/0.3048,meters:1/0.3048})[unit];
+ if(!scale)return false;
+ const feet=canvas.grid.measurePath([source.center,target.center]).distance*scale;
+ return feet>=6&&feet<=(category==="Bow"?30:60);
+}
+function auraPenalty(a,mode){
+ if(mode==="aura"||!canvas.ready)return 0;
+ const source=a.token?.object??canvas.tokens.controlled.find(t=>t.actor===a)??a.getActiveTokens()[0];
+ if(!source||(!a.system.identity.alignment.endsWith("E")&&a.system.training.summoned!=="Yes"))return 0;
+ return canvas.tokens.placeables.some(t=>t.visible&&t.actor?.system.identity.className==="Paladin"&&
+  canvas.grid.measurePath([source.center,t.center]).distance<=10)?-1:0;
+}
+
+export async function attack(a,x,tokens,schedule,adjust){
+ if(tokens.length>1)throw Error("Select at most one target.");
+ const b=tokens[0]?.actor;
+ if(a.effects.some(e=>e.active&&e.getFlag("adnd2e-native","kind")==="turned"))throw Error("Turned · end the effect before attacking.");
+ if(schedule.combat&&schedule.used>=schedule.maximum&&!x.extra)throw Error("No attacks remaining. Mark an extra attack if granted.");
+ if(![x.ac,x.bonus].every(v=>Number.isSafeInteger(v)&&Math.abs(v)<=100)||!["","aura","backstab"].includes(x.mode))throw Error("Check attack settings.");
+
+ const gear=a.system.training.transformed?null:worn(a,"weapon");
+ const resolved=gear?profile(a,gear,b):null;
+ const damage=a.system.training.transformed?a.system.training.formDamage:gear?resolved.damage:x.damageRoll;
+ if(damage&&(typeof damage!=="string"||!validDamage(damage)))throw Error("Check damage dice before rolling.");
+ if(!damage&&b)throw Error("Equip a weapon or enter damage dice in Combat.");
+ const category=gear?.system.category==="Melee"&&gear.system.ranges&&x.projectile?"Thrown":gear?.system.category||x.weapon;
+ const projectile=["Bow","Crossbow","Thrown","Sling"].includes(category)||x.projectile||x.enchanted||!!gear?.system.ranges&&category==="Other";
+ const training=trainingFor(a,gear,projectile,pointBlank(a,tokens[0],category,x.pointBlank));
+ x={...x,category,projectile,resolved,training};
+ const ability=physical(a,category,{...x,strBow:gear?.system.strBow??x.strBow});
+ const protection=physicalDefense(b,category,b?equipmentAC(b,false,{...x,deferLoad:true,rear:x.rear||x.mode==="backstab"}):x.ac,x);
+ const ac=protection.ac+(b?.system.combat.loadAC??0)+(b?dexDefense(b,x.denyDex||x.mode==="backstab"):0);
+ const defense=a.system.identity.alignment.endsWith("E")?(b?.system.training.protection??0):0;
+ const load=a.system.combat.loadHit??0;
+ const extra=load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
+ const roll=await new Roll("1d20 + ("+(x.bonus+extra)+")").evaluate();
+ const natural=roll.dice[0].total,needed=a.system.combat.thac0-ac;
+ const hit=natural===20||(natural!==1&&roll.total>=needed);
+ if(resolved?.ammo){
+  const quantity=resolved.ammo.system.quantity-1;
+  await resolved.ammo.update({"system.quantity":quantity,"system.equipped":quantity>0});
+ }
+ if(schedule.combat&&!x.extra)await a.update({"system.training.round":schedule.key,"system.training.strikes":schedule.used+1});
+ for(const e of a.effects.filter(e=>e.active&&e.getFlag("adnd2e-native","kind")==="Invisibility"))await e.delete();
+ const speaker=ChatMessage.getSpeaker({actor:a});
+ await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML((b?.name??"Manual")+(training.label?" · "+training.label+" "+training.hit:"")+(load?" · Load "+load:"")+" · Ability "+ability.hit+" · AC "+ac+" · Need "+needed+" · "+(hit?"Hit":"Miss"))});
+ if(b&&await intercept(b,hit,protection,a))return;
+ if(!hit)return;
+ if(!damage)return ChatMessage.create({speaker,content:"No damage dice supplied."});
+ const points=await weaponDamage(a,x.mode,{name:"Attack",system:{damageRoll:damage,damageBonus:0}},protection.reduce,x);
+ if(!b||b.system.resources.hitPoints.max<=0)return ChatMessage.create({speaker,content:"Damage rolled only · select a target with maximum HP to apply automatically."});
+ await adjust(a,b,-points);
+}

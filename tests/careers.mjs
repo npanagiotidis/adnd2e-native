@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import {career,dualChoices,beginDual,correctPath,grantXP,rollPath,paths,pathPatch} from "../scripts/careers.mjs";
+import {classLevel,progression,stats} from "../scripts/core.mjs";
+import {proficiencyView} from "../scripts/proficiencies.mjs";
+const dice=[],messages=[];
+globalThis.Roll=class{constructor(f){this.formula=f}async evaluate(){this.total=dice.shift();assert.ok(this.total);return this}};
+globalThis.ChatMessage={getSpeaker:()=>({}),create:msg=>messages.push(msg)};
+globalThis.foundry={utils:{escapeHTML:String},applications:{api:{HandlebarsApplicationMixin:()=>class{}},sheets:{}}};
+globalThis.Hooks={on(){},once(){}};
+globalThis.game={user:{isGM:true},settings:{get:()=>false}};
+const {magicView}=await import("../scripts/magic.mjs");
+const {features}=await import("../scripts/traits.mjs");
+function actor(name,level=1,xp=0,race="Elf"){
+ const system={identity:{race,className:name,level,experience:xp,alignment:"NG"},abilities:Object.fromEntries(stats.map(k=>[k,{value:17,temporary:0}])),
+  training:{hitDiceLog:"",fixedHP:0,used:[],armor:"Leather",spentPSP:0},combat:{saves:{}},resources:{hitPoints:{value:0,max:0}},
+  proficiencies:{weapons:[],specialty:"",nonweapon:[]},magic:{known:[],schools:[],prepared:[]}};
+ system.abilities.constitution.value=12;
+ return {name:"Test",uuid:"A",system,items:[],effects:[],isOwner:true,toObject:()=>({system:structuredClone(system)}),
+  update(p){for(const [k,v] of Object.entries(p)){const route=k.split("."),last=route.pop();route.reduce((o,n)=>o[n],this)[last]=v}}};
+}
+const a=actor("Fighter/Mage/Thief");
+dice.push(6,2,5);
+await rollPath(a,-1);
+assert.equal(a.system.resources.hitPoints.max,4);
+await assert.rejects(rollPath(a,-1));
+a.update(grantXP(a,3751));
+assert.equal(career(a).remainder,1);
+assert.deepEqual(career(a).rows.map(r=>r.ready),[false,false,true]);
+dice.push(4);
+await rollPath(a,2,1,"Thief");
+assert.equal(a.system.resources.hitPoints.max,5);
+assert.equal(classLevel(a,"Thief"),2);
+assert.equal(classLevel(a,"wizard"),1);
+assert.equal(features(a).budget,90);
+assert.equal(magicView(a).books[0].levels[0].max,1);
+a.update(grantXP(a,2));
+assert.deepEqual(paths(a.system.identity).map(p=>p.xp),[1251,1251,1251]);
+a.update(correctPath(a,0,7,64000));
+assert.equal(a.system.combat.thac0,14);
+assert.equal(classLevel(a,"wizard"),1);
+assert.equal(features(a).budget,90);
+assert.equal(proficiencyView(a).wp,6);
+assert.equal(proficiencyView(a).nw,6);
+assert.equal(magicView(a).books[0].levels[0].max,1);
+assert.equal(a.system.combat.saves.spell,12);
+const b=actor("Cleric",3,3000,"Human");
+Object.assign(b.system.resources.hitPoints,{max:18,value:12});
+assert.ok(dualChoices(b).includes("Fighter"));
+assert.throws(()=>beginDual(b,"Druid"));
+b.update(beginDual(b,"Fighter"));
+assert.equal(b.system.identity.className,"Fighter");
+assert.equal(b.system.identity.level,1);
+assert.equal(b.system.identity.experience,0);
+assert.equal(b.system.resources.hitPoints.max,18);
+b.update(grantXP(b,8000));
+assert.deepEqual(paths(b.system.identity).map(p=>p.xp),[3000,8000]);
+await assert.rejects(rollPath(b,0,3,"Cleric"));
+for(const level of [1,2]){
+ await rollPath(b,1,level,"Fighter");
+ assert.equal(b.system.resources.hitPoints.max,18);
+ assert.ok(career(b).held);
+}
+dice.push(8);
+await rollPath(b,1,3,"Fighter");
+assert.equal(b.system.identity.className,"Cleric/Fighter");
+assert.equal(classLevel(b,"Cleric"),3);
+assert.equal(features(b).turn,3);
+assert.equal(b.system.resources.hitPoints.max,26);
+assert.equal(b.system.resources.hitPoints.value,20);
+assert.equal(b.system.combat.saves.spell,progression("Cleric",3).saves.spell);
+assert.ok(!dualChoices(b).includes("Cleric"));
+assert.ok(!dualChoices(actor("Fighter",5)).length);
+const c=actor("Fighter",2,2000,"Human");
+c.system.abilities.intelligence.value=16;
+assert.ok(!dualChoices(c).includes("Mage"));
+c.system.abilities.strength.value=14;
+assert.equal(dualChoices(c).length,0);
+const d=actor("Fighter/Mage",1,5000);
+d.system.resources.hitPoints.max=9;d.system.abilities.constitution.value=17;
+d.update(pathPatch(d,0,6).patch);
+d.update(pathPatch(d,1,2).patch);
+assert.equal(d.system.resources.hitPoints.max,16);
+assert.equal(d.system.identity.hpCarry,0);
+assert.equal(dice.length,0);
+console.log("Split XP, HP, per-class spells, skills, THAC0, saves and dual-class recovery OK");

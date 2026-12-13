@@ -1,0 +1,18 @@
+from pathlib import Path
+import json, hashlib, re, zipfile
+base = "http://127.0.0.1:38172"
+out = Path("out")
+out.mkdir(exist_ok=True)
+m = json.loads(Path("system.json").read_text(encoding="utf-8-sig"))
+v = m["version"]
+if m["id"] != "adnd2e-native" or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v):
+    raise ValueError("Check system ID and version")
+m.update(manifest=base+"/system.json", download=f"{base}/{v}/system.zip")
+manifest = json.dumps(m, indent=2, ensure_ascii=False).encode()
+(out/"system.json").write_bytes(manifest)
+with zipfile.ZipFile(out/"system.zip","w",zipfile.ZIP_DEFLATED) as z:
+    z.writestr("system.json",manifest)
+    for pattern in ["*.hbs","scripts/*.mjs","styles/*.css","README.md"]:
+        for p in sorted(Path(".").glob(pattern)):
+            z.write(p,p.as_posix())
+(out/"sha256.txt").write_text(hashlib.sha256((out/"system.zip").read_bytes()).hexdigest(),encoding="ascii")

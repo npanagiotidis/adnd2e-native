@@ -1,0 +1,32 @@
+name: Private Foundry release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: foundry-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test rules
+        run: |
+          for test in tests/*.mjs; do node "$test"; done
+      - name: Build system
+        run: python3 tools/build.py
+      - name: Release new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./system.json').version")"
+          gh release create "$tag" out/system.json out/system.zip out/sha256.txt --target "$GITHUB_SHA" --title "$tag" --notes "AD&D 2e Native for Foundry 14"

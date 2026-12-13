@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import {catalog,totals} from "../scripts/gear.mjs";
+globalThis.foundry={applications:{api:{HandlebarsApplicationMixin:()=>class{}},sheets:{}}};
+const {initiativeSpeed,worn,equip,profile,equipmentAC,validDamage}=await import("../scripts/items.mjs");
+assert.equal(new Set(catalog.map(i=>i.name)).size,93);
+const items=structuredClone(catalog);
+items.get=id=>items.find(i=>i.id===id);
+for(const i of items){
+ i.id=i.name;
+ i.system.quantity??=1;
+ for(const k of ["damageRoll","damageLarge"])if(i.system[k])assert.ok(validDamage(i.system[k]));
+ if(i.type==="weapon"&&i.system.ammo)assert.ok(items.some(j=>j.type==="equipment"&&j.system.ammo?.split(" ").includes(i.system.ammo)));
+}
+const a={items,system:{combat:{armorClass:9},training:{}},toObject:()=>({system:{combat:{armorClass:10}}}),
+ updateEmbeddedDocuments:async(_,updates)=>updates.forEach(u=>items.get(u._id).system.equipped=u["system.equipped"])};
+await equip(a,"Chain mail");
+await equip(a,"Body shield");
+assert.equal(equipmentAC(a,false),3);
+assert.equal(equipmentAC(a,false,{projectile:true}),2);
+assert.equal(equipmentAC(a,false,{rear:true}),4);
+assert.equal(initiativeSpeed(a,false),0);
+await equip(a,"Long sword");
+a.system.training.useSpeed=false;
+assert.equal(initiativeSpeed(a,false),5);
+const sword=worn(a,"weapon").system;
+sword.magicBonus=1;
+assert.equal(initiativeSpeed(a,false),4);
+assert.equal(initiativeSpeed(a,true),0);
+sword.magicBonus=6;
+assert.equal(initiativeSpeed(a,false),0);
+assert.equal(sword.speed,5);
+sword.magicBonus=1;
+const roll=()=>profile(a,worn(a,"weapon"),a).damage;
+assert.equal(roll(),"1d8");
+a.system.training.size="L";
+assert.equal(roll(),"1d12");
+await equip(a,"Long bow");
+assert.equal(initiativeSpeed(a,false),8);
+assert.equal(worn(a,"shield"),undefined);
+assert.throws(roll,/ammunition/);
+await equip(a,"Sheaf arrow");
+assert.equal(roll(),"1d8");
+await equip(a,"Short bow");
+assert.throws(roll,/ammunition/);
+await equip(a,"Flight arrow");
+assert.equal(roll(),"1d6");
+assert.deepEqual(totals([items.get("Flight arrow")]),{gp:.3,weight:1.2});
+console.log("93 PHB profiles, slots, shield AC, size, ammo and totals OK");

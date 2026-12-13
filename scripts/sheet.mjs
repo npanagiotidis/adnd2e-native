@@ -1,0 +1,299 @@
+import {career,grantXP,rollPath,correctPath,beginDual} from "./careers.mjs";
+import {advancement,levelUp} from "./advancement.mjs";
+import {catalog as equipment} from "./gear.mjs";
+import {rules,containers,inventoryRows,relocate} from "./load.mjs";
+const catalog=[...equipment,...containers];
+import {equip,worn,equipmentAC,weaponDamage} from "./items.mjs";
+import {conditionRows,conditions} from "./conditions.mjs";
+import {conditionAction,connect,dispatch,actionLocal,playView,blocked} from "./play.mjs";
+import {family,sightRange,innateMR} from "./core.mjs";
+import {visionEffect,rollLineage,features,activate} from "./traits.mjs";
+import {magicView,spellAction,preparedSpell} from "./magic.mjs";
+import {stats,saves,alignments,races,raceIssue,options,progression,ancestry} from "./core.mjs";
+const {api,sheets}=foundry.applications;
+const warn=msg=>ui.notifications.warn(msg);
+const esc=s=>foundry.utils.escapeHTML(String(s));
+import {proficiencyView,purchase,rollSkill} from "./proficiencies.mjs";
+const tabs=["Character","Abilities","Proficiencies","Combat","Magic","Effects","Inventory","Notes"];
+const saveNames=["Paralysis • Poison • Death","Rod • Staff • Wand","Petrification • Polymorph","Breath weapon","Spell"];
+import {score,abilityView,constitution,wisdom,defense,reaction,hpMaximum} from "./abilities.mjs";
+import {tracked} from "./history.mjs";
+async function abilityRoll(a,cmd,root){
+ const view=abilityView(a);
+ if(cmd==="exceptional"){
+  if(!view.can||a.system.training.exceptional)throw Error("Exceptional Strength unavailable or already set.");
+  const roll=await die("1d100");
+  await post(a,roll,"Exceptional Strength · 100 = 18/00");
+  return tracked(a,[],"Exceptional Strength",()=>a.update({"system.training.exceptional":roll.total}));
+ }
+ if(cmd==="reaction"){
+  const stance=root.querySelector("[data-stance]").value;
+  const bonus=view.cha.reaction+a.system.training.reaction+Number(root.querySelector("[data-social]").value);
+  const roll=await die("2d10 - ("+bonus+")");
+  return post(a,roll,"Reaction · "+stance+" · "+reaction(roll.total,stance));
+ }
+ if(cmd==="surprised"){
+  const roll=await die("1d10 + ("+view.dex.reaction+")");
+  return post(a,roll,"DEX · "+(roll.total<=3?"Surprised":"Not surprised"));
+ }
+ const [label,target,faces]={
+  doors:["Open doors",view.str.doors,20],locked:["Locked doors",view.str.locked,20],bars:["Bend bars / lift gates",view.str.bars,100],
+  shock:["System Shock",view.con.shock,100],survive:["Resurrection Survival",view.con.survival,100]
+ }[cmd];
+ if(!target)throw Error("No chance at this score.");
+ const roll=await die("1d"+faces);
+ await post(a,roll,label+" ≤ "+target+" · "+(roll.total<=target?"Success":"Failure"));
+}
+async function post(a,roll,label){
+ await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:esc(label)});
+}
+async function die(formula){return new Roll(formula).evaluate()}
+function saveBonus(a,k){
+ const {race:profile,className}=a.system.identity;
+ const race=family(profile);
+ if(profile==="Deep Gnome")return k==="poison"?2:3;
+ if(profile==="Drow"&&["rod","spell"].includes(k))return 2;
+ const applies=["rod","spell"].includes(k)?["Dwarf","Gnome","Halfling"]:k==="poison"?["Dwarf","Halfling"]:[];
+ const con=score(a,"constitution");
+ const poison=k==="poison"&&["Human","Elf","Half-Elf"].includes(race)?constitution(con,false).poison:0;
+ return poison+(className==="Paladin"?2:0)+(applies.includes(race)?(profile==="Deep Dwarf"?1:0)+[4,7,11,14,18].filter(n=>con>=n).length:0);
+}
+async function saving(a,k,bonus=0,nonmagical=false){
+ bonus+=a.system.training.save+(nonmagical?0:saveBonus(a,k));
+ const poison=k==="poison";
+ if(poison)k="paralyzation";
+ const target=a.system.combat.saves[k];
+ if(!target){warn("Set the target's saving throw in Combat.");return null}
+ const roll=await die("1d20 + ("+bonus+")");
+ const natural=roll.dice[0].total;
+ const ok=natural===20||(natural!==1&&roll.total>=target);
+ await post(a,roll,(poison?"Poison":saveNames[saves.indexOf(k)])+" save ≥ "+target+" • "+(ok?"Saved":"Failed"));
+ return ok;
+}
+connect(preparedSpell,saving);
+async function choose(a,key,value){
+ const base=a.toObject().system;
+ const id=base.identity;
+ const changes={};
+ foundry.utils.setProperty(base,key,value);
+ const race=id.race;
+ if(race&&!Object.hasOwn(races,race))throw Error("Choose a core race.");
+ if(race&&raceIssue(base.abilities,race)&&!key.endsWith("temporary"))throw Error("Race requires "+raceIssue(base.abilities,race));
+ const choices=options(base.abilities,race,id.alignment);
+ if(id.dual){
+  if(["identity.race","identity.className","identity.level"].includes(key))throw Error("Use the individual class records.");
+  if(id.paths.some(p=>!choices.some(c=>c.name===p.name&&!c.issue)))throw Error("Check class alignment and ability requirements.");
+ }else if(id.className&&!choices.some(c=>c.name===id.className&&!c.issue)){
+  if(key!=="identity.race")throw Error("Clear the class first or meet its requirements.");
+  id.className="";
+ }
+ if(id.className!==a.system.identity.className){
+  if(a.system.identity.paths?.length&&!game.user.isGM)throw Error("Only the GM may replace a saved class combination.");
+  changes["system.identity.paths"]=[];
+  changes["system.identity.hpCarry"]=0;
+  changes["system.identity.rankApproval"]=0;
+  changes["system.magic.prepared"]=[];
+  changes["system.magic.open"]=false;
+  changes["system.magic.rested"]=false;
+ }
+  if(key==="identity.level")changes["system.identity.rankApproval"]=0;
+ const prior=a.items.get(a.system.identity.raceItemId);
+ let added;
+ if(key==="identity.race"){
+  if(race){
+   const data=ancestry(race);
+   let range=sightRange(race);
+   if(race==="Halfling"){
+    range=await rollLineage(a);
+    changes["system.training.stout"]=range;
+   }
+   if(range)data.effects.push(visionEffect(range));
+   [added]=await a.createEmbeddedDocuments("Item",[data]);
+  }
+  changes["system.identity.raceItemId"]=added?.id??"";
+ }
+ changes["system."+key]=value;
+ changes["system.identity.className"]=id.className;
+ if(key==="identity.className"||key==="identity.level"||id.className!==a.system.identity.className){
+  const next=progression(id.className,id.level);
+  changes["system.combat.thac0"]=next?.thac0??20;
+  for(const k of saves)changes["system.combat.saves."+k]=next?.saves[k]??0;
+ }
+ try{await a.update(changes)}catch(err){await added?.delete();throw err}
+ if(key==="identity.race"&&prior?.type==="race")await prior.delete();
+}
+export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorSheetV2){
+ static DEFAULT_OPTIONS={classes:["native-record"],position:{width:860,height:730},window:{resizable:true}};
+ static PARTS={record:{template:"systems/adnd2e-native/record.hbs"}};
+ page="Character";
+ bookOpen=false;
+ picks=new Map();
+ async _prepareContext(opts){
+  const ctx=await super._prepareContext(opts);
+  const a=this.document,s=a.system,base=a.toObject().system,id=s.identity;
+  const r=a.items.get(id.raceItemId);
+  const select=(name,issue="")=>({name,issue,selected:id.race===name||id.className===name||id.alignment===name});
+  return {...ctx,s,base,career:career(a),advance:advancement(a),shield:worn(a,"shield")?.name,ammo:worn(a,"ammo")?.name,
+   sizes:["T","S","M","L","H","G"].map(name=>({name,selected:name===s.training.size})),
+   load:rules(a),npc:a.type==="npc",catalog:catalog.map(({name,type,system:v},index)=>({index,label:name+(v.quantity?" × "+v.quantity:"")+" · "+v.price*(v.quantity??1)/100+" gp"+(v.damageRoll?" · "+v.damageRoll+" / "+v.damageLarge:type==="armor"?" · "+(v.shield?"shield +":"AC ")+v.armorValue:"")})).sort((a,b)=>a.label.localeCompare(b.label)),
+   prof:proficiencyView(a),ab:abilityView(a),wornAC:equipmentAC(a),weapon:worn(a,"weapon")?.name,armor:worn(a,"armor")?.name,feat:features(a),play:playView(a),summoned:s.training.summoned==="Yes",magic:magicView(a),bookOpen:this.bookOpen,person:a.name,portrait:a.img,editable:this.isEditable,
+   pages:tabs.map(name=>({name,current:this.page===name})),
+   races:Object.keys(races).map(n=>select(n,raceIssue(base.abilities,n))),
+   classes:options(base.abilities,id.race,id.alignment).map(c=>({...select(c.name,c.issue),limit:c.limit})),
+   aligns:alignments.map(n=>select(n)),
+   stats:stats.map(key=>({key,label:key.slice(0,3).toUpperCase(),...base.abilities[key],total:score(a,key)})),
+   saves:saves.map((key,i)=>({key,label:saveNames[i],value:base.combat.saves[key],total:s.combat.saves[key],bonus:saveBonus(a,key)})),
+   actions:r?.system.actions,traits:r?.system.rules,elf:r?.name==="Elf",
+   ailments:conditionRows(a),conditionOptions:Object.entries(conditions).map(([key,[label]])=>({key,label})),
+   effects:Array.from(a.allApplicableEffects(),e=>({name:e.name,id:e.id,owned:e.parent===a,disabled:e.disabled})),
+   gear:inventoryRows(a),
+   notes:base.details.notes??""};
+ }
+ async _onRender(ctx,opts){
+  await super._onRender(ctx,opts);
+  const root=this.element.querySelector(".ledger");
+  const show=()=>{for(const el of root.querySelectorAll("[data-page]"))el.hidden=el.dataset.page!==this.page;
+   for(const el of root.querySelectorAll("[data-nav]"))el.classList.toggle("chosen",el.dataset.nav===this.page)};
+  show();
+  const book=root.querySelector(".spellbook");
+  if(book)book.ontoggle=()=>{if(book.isConnected)this.bookOpen=book.open};
+  for(const picker of root.querySelectorAll("[data-pick]")){
+   const last=this.picks.get(picker.dataset.pick);
+   if(last&&Array.from(picker.options).some(o=>o.value===last))picker.value=last;
+  }
+  root.onchange=async e=>{
+   const el=e.target,key=el.dataset.field;
+   if(el.dataset.pick)this.picks.set(el.dataset.pick,el.value);
+   if(el.dataset.location&&this.isEditable){
+    try{await relocate(this.document,el.dataset.location,el.value)}
+    catch(err){warn(err.message);this.render({force:true})}
+    return;
+   }
+   if(!key||!this.isEditable)return;
+   const val=el.type==="checkbox"?el.checked:el.type==="number"?el.valueAsNumber:el.value;
+   try{
+    if(!el.checkValidity()||Number.isNaN(val)||key.startsWith("resources.coins.")&&!Number.isSafeInteger(val))throw Error("Check field value.");
+    if(["identity.level","identity.experience"].includes(key)&&!game.user.isGM)throw Error("GM only.");
+    if(["identity.level","identity.experience"].includes(key)&&career(this.document).split)throw Error("Use the class rows in Character.");
+    if(key==="identity.experience"){
+     if(!Number.isSafeInteger(val)||val<0)throw Error("Check XP total.");
+     return await this.document.update({"system.identity.experience":val});
+    }
+    if(key==="training.hitDiceLog"||key==="training.fixedHP"){
+     const data=this.document.toObject().system;
+     data.training[key.split(".")[1]]=val;
+     hpMaximum(data);
+    }
+    if(/^training[.]p[0-7]$/.test(key)){
+     const view=features(this.document);
+     const skill=view.skills.find(v=>"training.p"+v.i===key);
+     if(!skill||val>skill.max||view.spent-skill.points+val>view.budget&&val>=skill.points)throw Error("Not enough skill points.");
+    }
+    if(key==="name")await this.document.update({name:val});
+    else if(key.startsWith("identity.")||key.startsWith("abilities."))await choose(this.document,key,val);
+    else await this.document.update({["system."+key]:val});
+   }catch(err){warn(err.message);this.render({force:true})}
+  };
+  root.onclick=async e=>{
+   const btn=e.target.closest("button");if(!btn)return;
+   const {nav,cmd,arg,magic,list,id}=btn.dataset;
+   if(nav){this.page=nav;show();return}
+   if(!this.isEditable||(!cmd&&!magic)||this.busy)return;
+   const a=this.document;
+   const number=k=>Number(root.querySelector("[data-input='"+k+"']").value)||0;
+   this.busy=true;
+   try{
+    if(cmd==="lift")return await conditionAction(a,{remove:arg});
+    if(cmd==="afflict"){
+     const field=k=>root.querySelector("[data-condition='"+k+"']");
+     const opts=Object.fromEntries(["key","mode","source","success","fail"].map(k=>[k,field(k).value.trim()]));
+     return await conditionAction(a,{...opts,rounds:field("rounds").valueAsNumber,bonus:field("bonus").valueAsNumber});
+    }
+    if(blocked(a)&&(["use","turn","skill","check","psionic","attack","classAction"].includes(cmd)||magic==="cast"))return warn("Unable to act. Check recovery in Combat and active conditions.");
+    if(cmd==="abilityRoll"){
+     if(blocked(a)&&!["shock","survive"].includes(arg))return warn("Unable to act.");
+     return await abilityRoll(a,arg,root);
+    }
+    if(cmd==="catalog"){
+     const entry=catalog[Number(root.querySelector("[data-pick=gear]").value)];
+     if(entry)return await a.createEmbeddedDocuments("Item",[structuredClone(entry)]);
+    }
+    if(cmd==="path")return await rollPath(a,Number(arg),Number(btn.dataset.level),btn.dataset.name);
+    if(cmd==="updatePath"&&game.user.isGM){
+     const row=btn.closest("[data-path-row]");
+     const patch=correctPath(a,Number(arg),row.querySelector("[data-rank]").valueAsNumber,row.querySelector("[data-total]").valueAsNumber,!!row.querySelector("[data-approve]")?.checked);
+     return await a.update(patch);
+    }
+    if(cmd==="dual"){
+     const name=root.querySelector("[data-dual]").value;
+     const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Dual Class"},content:"<p>Freeze "+esc(a.system.identity.className)+" and start "+esc(name)+" at level 1 with 0 XP? Previous class levels remain fixed. Prepared spells are cleared. This switch is permanent.</p>"});
+     if(ok)return await a.update(beginDual(a,name));
+     return;
+    }
+    if(cmd==="levelUp"&&!career(a).split)return await levelUp(a,Number(arg));
+    if(cmd==="grantXP"&&game.user.isGM){
+     const amount=number("awardXP"),xp=a.system.identity.experience+amount;
+     if(!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(xp))throw Error("Enter a positive whole XP award.");
+     await a.update(grantXP(a,amount));
+     return await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:a}),content:esc(a.name+" · +"+amount+" XP · "+(career(a).split?career(a).rows.map(r=>r.name+" "+r.total).join(" / "):"Total "+xp))});
+    }
+    if(cmd==="approveRank"&&game.user.isGM){
+     const v=advancement(a);
+     if(v.approval)return await a.update({"system.identity.rankApproval":v.locked?v.next:0});
+    }
+    if(cmd==="prof"){
+     if(arg==="check"){
+      if(blocked(a))return warn("Unable to act.");
+      await rollSkill(a,id,number("profMod"));
+      root.querySelector("[data-input=profMod]").value="0";
+      return;
+     }
+     const pick=k=>root.querySelector("[data-pick="+k+"]")?.value;
+     const key=arg==="train"?pick("wp"):arg==="learn"?pick("nw"):id;
+     const data=purchase(a,arg,key,root.querySelector("[data-detail]")?.value,game.user.isGM);
+     return await a.update({"system.proficiencies":data});
+    }
+    if(cmd==="equip")return await equip(a,arg);
+    if(cmd==="weaponDamage"&&!blocked(a))return await weaponDamage(a,root.querySelector('[data-input="mode"]').value,null,false,{projectile:!!root.querySelector("[data-projectile]")?.checked,target:[...game.user.targets][0]?.actor});
+    if(cmd==="local"&&blocked(a)&&!["week","encounter","revert","damage","bedDay","markDeath","regenerate","poison"].includes(arg))return warn("Check recovery in Combat and active conditions.");
+    if(cmd==="local")return await actionLocal(a,arg,btn.dataset.option,root,saving);
+    if(cmd==="classAction")return await dispatch(a,{name:arg});
+    if(cmd==="use")return await dispatch(a,arg==="hands"?{name:"Lay on Hands"}:{name:arg.slice(6),innate:true});
+    if(cmd==="portrait")new foundry.applications.apps.FilePicker({type:"image",current:a.img,callback:img=>a.update({img})}).render({force:true});
+    if(cmd==="psionic")await activate(a,cmd,[number("powerScore"),number("powerCost")]);
+    if(["backDamage","specialDamage"].includes(cmd))await activate(a,cmd,[number("baseDamage"),number("flatDamage")]);
+    if(cmd==="turn"&&game.user.targets.size)return await dispatch(a,{name:"Turn undead",row:root.querySelector("[data-kind-turn]").value});
+    if(["turn","skill","check"].includes(cmd))await activate(a,cmd,cmd==="turn"?root.querySelector("[data-kind-turn]").value:arg);
+    if(cmd==="save"){
+     const defenseType=root.querySelector("[data-defense]").value;
+     const adj=defenseType==="mind"?wisdom(score(a,"wisdom")).mind:defenseType==="dodge"?-defense(a):0;
+     await saving(a,arg,adj+(root.querySelector("[data-elemental]")?.checked?2:0));
+    }
+    if(cmd==="ability"||cmd==="search"){
+     const act=cmd==="search"?a.items.get(a.system.identity.raceItemId).system.actions[arg]:null;
+     const goal=act?Number(act.trait):score(a,arg),roll=await die(act?"1d6":"1d20");
+     await post(a,roll,(act?.label??arg)+" ≤ "+goal+(roll.total<=goal?" • Success":" • Failure"));
+    }
+    if(magic){
+     const pick=list?root.querySelector('[data-pick="'+list+'"]').value:id;
+     const damage=root.querySelector('[data-input="damage"]')?.valueAsNumber??0;
+     await spellAction(a,magic,pick,damage,root.querySelector('[data-school="'+list+'"]')?.value,!!root.querySelector("[data-rear-spell]")?.checked);
+    }
+    if(cmd==="attack"){
+     const value=k=>root.querySelector('[data-input="'+k+'"]')?.value;
+     return await dispatch(a,{name:"Attack",mode:value("mode"),ac:number("ac"),bonus:number("bonus"),
+      pointBlank:value("pointBlank"),ignoreShield:!!root.querySelector("[data-ignore-shield]")?.checked,denyDex:!!root.querySelector("[data-deny-dex]")?.checked,strBow:!!root.querySelector("[data-str-bow]")?.checked,rear:!!root.querySelector("[data-rear]")?.checked,projectile:!!root.querySelector("[data-projectile]")?.checked,enchanted:!!root.querySelector("[data-enchanted]")?.checked,
+      weapon:value("weapon"),kind:value("kind"),damageRoll:value("damageRoll")||"",extra:!!root.querySelector("[data-extra]")?.checked});
+    }
+    if(cmd==="item")a.items.get(arg)?.sheet.render(true);
+    if(cmd==="effect")a.effects.get(arg)?.sheet.render(true);
+    if(cmd==="toggle"){const effect=a.effects.get(arg);await effect.update({disabled:!effect.disabled})}
+    if(cmd==="new"){const [effect]=await a.createEmbeddedDocuments("ActiveEffect",[{name:"New effect",transfer:false}]);effect.sheet.render(true)}
+   }catch(err){warn(err.message);console.error(err)}finally{this.busy=false}
+  };
+ }
+ async _onDropItem(event,item){
+  if(["race","class"].includes(item.type))return warn("Use Character to choose a race or class.");
+  return super._onDropItem(event,item);
+ }
+}

@@ -1,0 +1,536 @@
+import {conditions,conditionRows,visual,matches,immobile,afraid,immune,afflict} from "./conditions.mjs";
+import {classLevel} from "./core.mjs";
+import {intelligence,wisdom,defense,dexterity,regenerate,score as stat} from "./abilities.mjs";
+import {revivals,lifeView,lifeAction,planRevival,revive} from "./revival.mjs";
+import {castDefense,defenseView,shielded,magicImpact,imageTarget} from "./defenses.mjs";
+import {prepare,route,interrupt,register} from "./declarations.mjs";
+import {tracked} from "./history.mjs";
+import {attack} from "./attack.mjs";
+import {shockChance} from "./spells.mjs";
+import {areas,attackLimit,holdPenalty} from "./spells.mjs";
+import {family,innateMR} from "./core.mjs";
+import {innate,specialist,features} from "./traits.mjs";
+const ns="adnd2e-native";
+const esc=s=>foundry.utils.escapeHTML(String(s));
+const has=(a,c)=>a.system.identity.className.split("/").includes(c);
+const level=a=>a.system.identity.level;
+
+const active=(a,key)=>a.effects.find(e=>e.active&&e.getFlag(ns,"kind")===key);
+const say=(a,text,whisper)=>ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:a}),content:esc(text),...(whisper?{whisper}: {})});
+async function dice(a,formula,label){
+ const r=await new Roll(formula).evaluate();
+ await r.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:esc(label)});
+ return r.total;
+}
+const add=(key,value,type="add")=>({key:"system."+key,type,value:String(value)});
+const override=(key,v)=>({key,type:"override",value:String(v)});
+async function grant(a,b,kind,name,changes=[],rounds=0,icon="icons/svg/aura.svg",statuses=[],extra={}){
+ const current=active(b,kind);
+ const start=foundry.documents.ActiveEffect.implementation.getEffectStart();
+ const duration=rounds?{units:start.combat?"rounds":"seconds",value:start.combat?rounds:rounds*60,expired:false}:{value:null,expiry:null,expired:false};
+ const data={name,img:icon,transfer:false,origin:a.uuid,flags:{[ns]:{kind,...extra}},system:{changes},start,duration,statuses:statuses.filter(id=>CONFIG.statusEffects.some(s=>s.id===id)),...visual(kind)};
+ if(current)return current.update(data);
+ return (await b.createEmbeddedDocuments("ActiveEffect",[data]))[0];
+}
+async function clear(b,kind){
+ const ids=b.effects.filter(e=>e.getFlag(ns,"kind")===kind).map(e=>e.id);
+ if(ids.length)await b.deleteEmbeddedDocuments("ActiveEffect",ids);
+}
+function requireThat(ok,msg){if(!ok)throw Error(msg)}
+const visibleToken=a=>a.token?.object??canvas.tokens?.controlled.find(t=>t.actor===a)??a.getActiveTokens()[0];
+const distance=(a,b)=>a&&b?canvas.grid.measurePath([a.center,b.center]).distance:Infinity;
+function affected(a,id){return a.effects.filter(e=>matches(e,id))}
+async function remove(b,id){
+ const ids=affected(b,id).map(e=>e.id);
+ if(ids.length)await b.deleteEmbeddedDocuments("ActiveEffect",ids);
+ return ids.length;
+}
+export function blocked(a){
+ return a.system.training.bedDays>0||immobile(a)||afraid(a);
+}
+async function adjust(a,b,amount){
+ const hp=b.system.resources.hitPoints;
+ requireThat(hp.max>0,"Set maximum HP on "+b.name);
+ const aid=active(b,"Aid");
+ const absorbed=Math.min(Math.max(0,-amount),aid?.getFlag(ns,"temporary")||0);
+ if(absorbed){
+  await aid.setFlag(ns,"temporary",aid.getFlag(ns,"temporary")-absorbed);
+  await say(a,b.name+" · Aid absorbed "+absorbed);
+  amount+=absorbed;
+ }
+ const delta=amount>0?Math.max(0,Math.min(hp.max-hp.value,amount)):amount;
+ await b.update({"system.resources.hitPoints.value":hp.value+delta});
+ if(delta<0||absorbed){await interrupt(b);await remove(b,"sleep")}
+ await say(a,b.name+" · HP "+(delta>=0?"+":"")+delta);
+}
+const cures={"Cure Light Wounds":"1d8","Cure Serious Wounds":"2d8+1","Cure Critical Wounds":"3d8+3","Heal":null};
+const single=[...revivals,"Protection From Normal Missiles","Stoneskin","Aid","Deafness","Cure Blindness or Deafness","Charm Person","Charm Monster","Charm Person or Mammal","Cure Disease","Neutralize Poison","Remove Paralysis","Remove Fear","Blindness","Invisibility","Faerie Fire","Know Alignment","Enlarge","Dispel Magic","Blur" ,"Infravision","Fly","Lay on Hands","Detect evil intent","Animal empathy","Cure disease (weekly)","Awaken"];
+const multi=["Fear",...Object.keys(areas),"Haste","Slow","Turn undead","Sleep","Magic Missile","Bless","Prayer","Chant","Hold Person","Inspire attacks","Inspire saves","Inspire morale"];
+const self=["Mirror Image","Shield","Detect Magic","Dancing Lights","Countersong","Protection From Evil"];
+const fixed=new Set([...Object.keys(cures),...single,...multi,...self]);
+export const automatic=name=>fixed.has(name);
+const powerClass={"Lay on Hands":"Paladin","Cure disease (weekly)":"Paladin","Detect evil intent":"Paladin","Animal empathy":"Ranger","Countersong":"Bard","Inspire attacks":"Bard","Inspire saves":"Bard","Inspire morale":"Bard"};
+const sourceSpell=(a,kind)=>kind==="ranger"?Math.max(1,Math.min(9,classLevel(a,"Ranger")-7)):
+ kind==="priest"&&has(a,"Paladin")?Math.max(1,Math.min(9,classLevel(a,"Paladin")-8)):
+ classLevel(a,kind==="wizard"&&has(a,"Bard")?"Bard":kind);
+function hd(b){return b.system.training.hd||level(b)}
+function undead(b){return b.system.training.creature==="Undead"}
+import {trainingFor} from "./proficiencies.mjs";
+import {worn} from "./items.mjs";
+export function playView(a,projectile=false){
+ const t=a.system.training;
+ const weekly=Math.max(0,Math.ceil(classLevel(a,"Paladin")/5)-t.weekly);
+ const warrior=["Fighter","Paladin","Ranger"].some(k=>has(a,k));
+ const base=classLevel(a,"warrior")>=13?4:classLevel(a,"warrior")>=7?3:2;
+ const attacks=warrior?base:2;
+ const round=game.combat?.round||1;
+ const key=game.combat?.id+"."+round;
+ const speed=active(a,"Haste")?2:active(a,"Slow")?0.5:1;
+ const item=t.transformed?null:worn(a,"weapon"),w=item?.system;
+ const training=trainingFor(a,item,projectile);
+ const rate=w?.ranges&&(projectile||w.category!=="Melee")?({"1/3":2/3,"1/2":1,"1":2,"2":4,"3":6})[w.ranges.split(" ")[0]]:null;
+ const maximum=attackLimit(t.transformed?2*t.formAttacks:training.rate??rate??attacks,round,speed);
+ const used=key===t.round?t.strikes:0;
+ const race=family(a.system.identity.race);
+ return {life:lifeView(a),...defenseView(a),temporary:active(a,"Aid")?.getFlag(ns,"temporary")||0,weekly,warrior,maximum,used,key,training,combat:game.combat?.started,gm:game.user.isGM,
+  form:active(a,"shape")?.name,paladin:has(a,"Paladin"),quiet:["Elf","Halfling"].includes(race),
+  canShape:has(a,"Druid")&&classLevel(a,"Druid")>=7,seeMagic:!!active(a,"Detect Magic"),psion:has(a,"Psionicist"),
+  countersong:!!active(a,"Countersong"),diseased:!!affected(a,"disease").length,
+  sleeping:!!affected(a,"sleep").length,shapeOptions:game.actors.filter(b=>b.type==="npc"&&b.testUserPermission(game.user,"OBSERVER")&&["Bird","Mammal","Reptile"].includes(b.system.training.creature)).map(b=>({id:b.id,name:b.name,group:b.system.training.creature}))};
+}
+export function conditionAction(a,opts){
+ requireThat(game.user.isGM,"GM only.");
+ if(opts.remove)return tracked(a,[],"Remove condition",async()=>{
+  requireThat(conditionRows(a).some(row=>row.id===opts.remove),"Condition no longer active.");
+  await a.deleteEmbeddedDocuments("ActiveEffect",[opts.remove]);
+ });
+ return tracked(a,[],conditions[opts.key]?.[0]??"Condition",()=>afflict(a,opts,{saving:save,grant,say,dice,adjust}));
+}
+export async function actionLocal(a,cmd,arg,root,saving){
+ if(["markDeath","bedDay"].includes(cmd))return lifeAction(a,cmd,grant);
+ const data=playView(a),t=a.system.training;
+ const get=k=>root.querySelector('[data-play="'+k+'"]')?.value;
+ if(cmd==="regenerate"){
+  requireThat(game.user.isGM&&!data.life.dead,"Requires a GM and a living actor.");
+  const turns=Number(get("regenTurns")),excluded=Number(get("regenSkip"));
+  return tracked(a,[],"Regeneration",async()=>{
+   const heal=regenerate(a,turns,excluded);
+   requireThat(heal>0,"No eligible damage.");
+   return adjust(a,a,heal);
+  });
+ }
+ if(cmd==="damage"){
+  const amount=Number(get("damage"));
+  requireThat(Number.isSafeInteger(amount)&&amount>0,"Enter positive damage.");
+  return tracked(a,[],"Apply damage",()=>adjust(a,a,-amount));
+ }
+ if(cmd==="learnCheck"){
+  const chance=intelligence(stat(a,"intelligence")).learn+(specialist(a)?Number(get("schoolBonus")):0);
+  const target=Math.max(0,Math.min(100,chance));
+  const result=await dice(a,"1d100","Learn spell ≤ "+target);
+  return say(a,result<=target?"Can learn · add to spellbook":"Failed to learn");
+ }
+
+ if(cmd==="revert")return clear(a,"shape");
+ if(cmd==="shape"){
+  const animal=game.actors.get(get("form"));
+  const type=animal?.system.training.creature;
+  requireThat(data.canShape&&data.shapeOptions.some(s=>s.id===animal?.id),"Choose a visible animal NPC with species Bird, Mammal or Reptile.");
+  requireThat(!t.used.includes(type),"This form type has already been used today.");
+  const hp=a.system.resources.hitPoints;
+  requireThat(hp.max>0,"Set maximum HP first.");
+  const percent=await dice(a,"1d6 * 10","Shapechange · % of missing HP");
+  const heal=Math.floor(Math.max(0,hp.max-hp.value)*percent/100);
+  const changes=[add("training.transformed",true,"override"),add("combat.armorClass",animal.system.combat.armorClass,"override"),add("resources.movement",animal.system.resources.movement,"override"),override("token.texture.src",animal.prototypeToken.texture.src||animal.img),override("token.name",animal.name),add("training.formAttacks",animal.system.training.formAttacks,"override"),add("training.formDamage",animal.system.training.formDamage,"override")];
+  await grant(a,a,"shape","Shapechange · "+animal.name,changes,0,animal.img);
+  await a.update({"system.training.used":[...t.used,type],"system.resources.hitPoints.value":hp.value+heal});
+  return say(a,animal.name+" · +"+heal+" HP");
+ }
+ if(cmd==="formDamage"){
+  requireThat(data.form&&/^[1-9]\d?d[1-9]\d?([+-]\d{1,2})?$/.test(t.formDamage),"Enter a damage roll such as 1d6 on the animal.");
+  return dice(a,t.formDamage,data.form);
+ }
+ if(cmd==="disease"){
+  requireThat(game.user.isGM,"GM only.");
+  if(has(a,"Paladin"))return say(a,"Disease immunity");
+  return grant(a,a,"disease","Disease",[],0,"icons/svg/biohazard.svg");
+ }
+ if(cmd==="encounter"&&game.user.isGM)return a.update({"system.training.song":""});
+ if(cmd==="week"&&game.user.isGM)return a.update({"system.training.weekly":0});
+ if(cmd==="recover"){
+  const hrs=Number(get("hours")),rate=Number(get("rate"));
+  requireThat(data.psion&&Number.isInteger(hrs)&&hrs>0&&[3,6,12].includes(rate),"Select recovery rate and hours.");
+  const recovered=Math.min(t.spentPSP,hrs*rate);
+  await a.update({"system.training.spentPSP":t.spentPSP-recovered});
+  return say(a,"Recovered "+recovered+" PSP");
+ }
+ if(cmd==="tracking"&&has(a,"Ranger")){
+  const n=stat(a,"wisdom")+Math.floor(classLevel(a,"Ranger")/3)+Number(get("terrain"));
+  const r=await dice(a,"1d20","Tracking ≤ "+n);
+  return say(a,r<=n&&r!==20?"Trail found":"Trail lost");
+ }
+ if(cmd==="surprise"){
+  const penalty=data.quiet?Number(get("approach")):0;
+  const foe=Array.from(game.user.targets)[0]?.actor;
+  const r=await dice(a,"1d10 - "+penalty+" + ("+(foe?dexterity(stat(foe,"dexterity")).reaction:0)+")","Opponent surprise");
+  return say(a,r<=3?"Surprised":"Not surprised");
+ }
+ if(cmd==="morale"){
+  const roll=await dice(a,"2d10","Morale ≤ "+t.morale);
+  return say(a,roll<=t.morale?"Holds":"Fails morale");
+ }
+ if(cmd==="poison"){
+  if(has(a,"Druid")&&classLevel(a,"Druid")>=16&&arg==="natural"||a.system.identity.race==="Duergar"&&arg==="magical")return say(a,"Immune to this poison");
+  const opts={key:"poisoned",mode:"auto",source:arg,rounds:0,bonus:0,fail:"0",success:"0"};
+  return tracked(a,[],"Poison",()=>afflict(a,opts,{saving,grant,say,dice,adjust}));
+ }
+}
+
+const running=new Set();
+let lookup,save;
+export function connect(getPrepared,saving){lookup=getPrepared;save=saving}
+function identify(a,x){
+ if(x.name==="Other"&&!x.id&&!x.innate)return {name:"Other"};
+ if(x.name==="Attack"&&!x.id&&!x.innate)return {name:"Attack"};
+ if(x.name==="Turn undead"&&!x.id){
+  const turn=features(a).turning[x.row];
+  requireThat(turn&&turn.need!=="-","Unavailable turning category.");
+  return {name:x.name,turn};
+ }
+ if(x.id){
+  const spell=lookup(a,x.id);
+  requireThat(spell,"Spell is not memorized or preparation is still open.");
+  return {...spell,cost:"spell",rank:sourceSpell(a,spell.kind)};
+ }
+ if(x.innate){
+  requireThat(innate(a).includes(x.name),"Innate power unavailable.");
+  return {name:x.name,cost:"power:"+x.name,rank:level(a)};
+ }
+ requireThat(x.name==="Awaken"||Object.hasOwn(powerClass,x.name)&&has(a,powerClass[x.name]),"Class ability unavailable.");
+ return {name:x.name,rank:classLevel(a,powerClass[x.name]),cost:x.name==="Lay on Hands"?"hands":null};
+}
+export async function dispatch(a,x){
+ const action=identify(a,x);
+ const targets=Array.from(game.user.targets);
+ if(action.name==="Cure Blindness or Deafness"){
+  const condition=await foundry.applications.api.DialogV2.prompt({
+   window:{title:action.name},content:'<select name="condition"><option value="blind">Blindness</option><option value="deaf">Deafness</option></select>',
+   ok:{label:"Choose",callback:(_,btn)=>btn.form.elements.condition.value},rejectClose:false});
+  if(!condition)return;
+  x={...x,condition};
+ }
+ const personal=self.includes(action.name)||x.innate&&["Enlarge","Invisibility","Blur","Change Self","Levitate"].includes(action.name);
+ const tokens=personal?[]:targets;
+ const scene=canvas.scene;
+ if(tokens.some(t=>!t.actor))throw Error("Select tokens with actors.");
+ if(!personal&&fixed.has(action.name)&&!tokens.length)throw Error("Select a target first.");
+ if(!personal&&!multi.includes(action.name)&&fixed.has(action.name)&&tokens.length>1)throw Error("Select exactly one target.");
+ x=await prepare(a,x,action.name);
+ if(!x)return;
+ const remote=!game.user.isGM&&(x.declare||x.turnKey||(game.users.activeGM&&scene&&(x.id||action.name==="Attack"))||action.name==="Turn undead"||tokens.some(t=>!t.actor.isOwner)||(!fixed.has(action.name)&&action.name!=="Attack")||["Detect evil intent","Know Alignment"].includes(action.name));
+ if(remote){
+  requireThat(game.users.activeGM&&scene,"An active GM and scene are required.");
+  return ChatMessage.create({speaker:{...ChatMessage.getSpeaker({actor:a}),scene:scene.id},content:esc("Action · "+action.name+" → "+(tokens.map(t=>t.name).join(", ")||a.name)),whisper:[game.users.activeGM.id,game.user.id],flags:{[ns]:{play:{...x,targets:tokens.map(t=>t.id)}}}});
+ }
+ return route(a,x,tokens,action.name,game.user.id,resolve);
+}
+Hooks.on("createChatMessage",async (msg,options,userId)=>{
+ if(game.user!==game.users.activeGM||msg.author?.id!==userId)return;
+ const x=msg.getFlag(ns,"play");
+ if(!x||!Array.isArray(x.targets)||x.targets.length>100||!msg.author?.active)return;
+ const scene=game.scenes.get(msg.speaker.scene);
+ const a=ChatMessage.getSpeakerActor(msg.speaker);
+ if(!scene||scene.id!==msg.author.viewedScene||!a||!a.testUserPermission(msg.author,"OWNER"))return;
+ const targets=[...new Set(x.targets)].map(id=>scene.tokens.get(id));
+ if(targets.some(t=>!t?.actor||t.hidden))return;
+ try{
+  const {name,turn}=identify(a,x);
+  if(x.id&&x.innate)throw Error("Invalid spell source.");
+  if(self.includes(name)&&targets.length)throw Error("This spell targets its caster.");
+  if(name==="Other"||name==="Attack"||x.id&&fixed.has(name)&&!["Know Alignment","Detect Magic"].includes(name)){
+   return await route(a,x,targets.map(t=>t.object??t),name,msg.author.id,resolve);
+  }
+  const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Resolve action"},content:"<p>"+esc(a.name+" · "+name+(name==="Cure Blindness or Deafness"?" · "+x.condition:"")+(turn?" · "+turn.name:""))+"</p><p>"+esc(targets.map(t=>t.name).join(", ")||a.name)+"</p><p>Apply this action and spend its use?</p>",rejectClose:false});
+  requireThat(ok,"Action declined");
+  await route(a,x,targets.map(t=>t.object??t),name,msg.author.id,resolve);
+ }catch(e){await say(a,"Action · "+e.message,[game.user.id,msg.author.id])}
+});
+register(dispatch,resolve);
+async function manual(name){
+ const result=await foundry.applications.api.DialogV2.prompt({
+  window:{title:"GM resolution · "+name},
+  content:'<p>Choose the outcome for the selected targets. Empty selection applies to the caster.</p><label>Outcome<select name="mode"><option value="record">Record narrative outcome</option><option value="damage">Damage</option><option value="heal">Healing</option><option value="mark">Active Effect</option><option value="attack">Attack modifier</option><option value="armorClass">AC modifier</option><option value="saves">Save modifier</option><option value="movement">Movement modifier</option></select></label><label>Roll or value<input name="value" value="1d6"></label><label>Save<select name="save"><option value="">None</option><option value="negate">Spell negates</option><option value="half">Spell halves</option></select></label><label>Duration in rounds (0 = manual)<input type="number" name="rounds" min="0" value="0"></label><label>Outcome notes<input name="note"></label>',
+  ok:{label:"Resolve",callback:(_,btn)=>Object.fromEntries(new FormData(btn.form))},rejectClose:false});
+ requireThat(result,"Cancelled");
+ requireThat(["mark","record"].includes(result.mode)||/^(?:[1-9]\d?d[1-9]\d{0,2}([+-]\d{1,3})?|[+-]?\d{1,4})$/.test(result.value),"Use a number or a roll like 2d6+1.");
+ return result;
+}
+export async function resolve(a,x,tokens,author=game.user.id){
+ requireThat(!running.has(a.uuid),"Action already in progress.");
+ running.add(a.uuid);
+ try{
+ const action=identify(a,x),{name,rank,cost}=action,t=a.system.training;
+ requireThat(!blocked(a),"Unable to act.");
+ if(name==="Attack")return await attack(a,x,tokens,playView(a,x.projectile),adjust);
+ const others=[...new Map(tokens.map(token=>[token.actor.uuid,token.actor])).values()];
+ const targets=others.length?others:[a];
+ const b=targets[0],h=b.system.resources.hitPoints;
+ if(fixed.has(name)&&!self.includes(name)&&!x.innate)requireThat(multi.includes(name)?others.length>0:others.length===1,"Check target count.");
+ if(cost&&cost!=="spell")requireThat(!t.used.includes(cost),"Daily use already spent.");
+ if(action.turn){
+  requireThat(targets.every(undead),"Set all target species to Undead in Combat.");
+  const {name:category,need}=action.turn;
+  const evil=a.system.identity.alignment.endsWith("E");
+  if(Number(need)&&await dice(a,"1d20","Turn "+category+" · need "+need)<Number(need))return await say(a,"Turning failed");
+  const amount=await dice(a,"2d6","Number affected");
+  const extra=need==="D*"&&!evil?await dice(a,"2d4","Additional undead turned"):0;
+  let i=0;
+  for(const v of targets.sort((b,c)=>hd(b)-hd(c)).slice(0,amount+extra)){
+   const destroy=need.startsWith("D")&&!evil&&i<amount;
+   const state=destroy?"dead":evil?"commanded":"turned";
+   await grant(a,v,state,state+" · "+a.name,[],0,"icons/svg/skull.svg",destroy?["dead"]:[]);
+   await say(a,v.name+" · "+state);
+   i++;
+  }
+  return;
+ }
+ if(name==="Lay on Hands")requireThat(h.max>h.value&&h.max>0,"Target must have missing HP.");
+ if(name==="Cure disease (weekly)")requireThat(playView(a).weekly&&affected(b,"disease").length,"No weekly uses or no Disease effect.");
+ if(name==="Animal empathy")requireThat(b.system.combat.saves.rod,"Set the animal's rod save first.");
+ if(name==="Magic Missile")requireThat(targets.length<=Math.min(5,Math.ceil(rank/2)),"More targets than missiles.");
+ if(name==="Sleep")requireThat(tokens.every(t=>tokens.every(u=>distance(t,u)<=30)),"Sleep targets must be within 30 ft of one another.");
+ if(name.startsWith("Inspire"))requireThat(tokens.every(t=>distance(visibleToken(a),t)<=10*rank),"All allies must be within 10 ft per bard level.");
+ if(name==="Detect evil intent")requireThat(distance(visibleToken(a),tokens[0])<=60,"Detect evil requires a token within 60 ft.");
+ if(name==="Hold Person"){
+  requireThat(targets.length<=4,"Hold Person allows up to four targets.");
+  requireThat(!targets.some(undead),"Hold Person cannot affect undead.");
+ }
+ if(name==="Haste"||name==="Slow")requireThat(targets.length<=rank,"Select at most one creature per caster level.");
+ if(name==="Cure Blindness or Deafness")requireThat(["blind","deaf"].includes(x.condition)&&affected(b,x.condition).length,"Choose an existing blindness or deafness effect.");
+ const areaRule=Object.hasOwn(areas,name)?areas[name]:null;
+ const revival=revivals.includes(name)?await planRevival(a,b,name,rank):null;
+ const custom=fixed.has(name)?null:await manual(name);
+ if(Object.hasOwn(cures,name)||areaRule||name==="Magic Missile"||["damage","heal"].includes(custom?.mode))
+  requireThat(targets.every(v=>v.system.resources.hitPoints.max>0),"Set maximum HP on all targets.");
+ if(name==="Fear"||name==="Charm Person"||name==="Charm Monster"||name==="Charm Person or Mammal"||name==="Hold Person"||name==="Blindness"||name==="Suggestion"||name==="Slow"||name==="Deafness"||(areaRule&&!areaRule.noSave)||custom?.save)
+  requireThat(targets.every(v=>v.system.combat.saves.spell),"Set each spell save first.");
+ if(cost==="spell"){
+  let verbal=false;
+  if(affected(a,"deaf").length){
+   verbal=await foundry.applications.api.DialogV2.confirm({window:{title:name},content:"<p>Does the spell require a verbal component? Deafness imposes a 20% failure chance.</p>",rejectClose:false});
+   requireThat(typeof verbal==="boolean","Cancelled");
+  }
+  identify(a,x);
+  const copies=[...a.system.magic.prepared];copies.splice(copies.indexOf(x.id),1);
+  await a.update({"system.magic.prepared":copies});
+  await say(a,name+" · "+copies.filter(id=>id===x.id).length+" remaining");
+  if(verbal&&await dice(a,"1d100","Deafness · failure ≤ 20")<=20)return say(a,"Spell failed");
+  if(action.kind==="priest"&&!has(a,"Paladin")){
+   const fail=wisdom(stat(a,"wisdom")).fail;
+   if(fail&&await dice(a,"1d100","Spell failure ≤ "+fail)<=fail)return say(a,"Spell failed");
+  }
+ }else if(cost)await a.update({"system.training.used":[...t.used,cost]});
+ if(revival)return await revive(a,b,name,revival,dice,grant,say);
+ if(name==="Lay on Hands")return await adjust(a,b,rank*2);
+ if(name==="Detect evil intent"||name==="Know Alignment"){
+  const alignment=b.system.identity.alignment;
+  const result=name==="Know Alignment"?alignment||"Unknown":b.system.training.intent?"Evil intent detected":"No evil intent detected";
+  return await say(a,name+" · "+b.name+" · "+result,[...new Set([author,game.user.id])]);
+ }
+ if(name==="Animal empathy"){
+  const ok=await save(b,"rod",-Math.ceil(rank/3),true);
+  if(ok===false)await grant(a,b,"empathy","Animal empathy · reaction improved", [add("training.reaction",1)]);
+  return;
+ }
+ if(name==="Awaken"){await remove(b,"sleep");return await say(a,b.name+" · awakened")}
+ if(name.startsWith("Inspire")){
+  const key=name.endsWith("attacks")?"attack":name.endsWith("saves")?"save":"morale";
+  for(const ally of targets)await grant(a,ally,"song",name,[add("training."+key,key==="morale"?2:1)],rank);
+  return await say(a,name+" · "+rank+" rounds");
+ }
+ if(name==="Countersong"){
+  const key=game.combat?.started?game.combat.id:"outside";
+  requireThat(t.song!==key,"Already attempted this encounter.");
+  const ok=await save(a,"spell");
+  if(ok!==null)await a.update({"system.training.song":key});
+  if(ok)await grant(a,a,"Countersong",name,[],1);
+  return;
+ }
+ if(name==="Cure disease (weekly)"){
+  await remove(b,"disease");await a.update({"system.training.weekly":t.weekly+1});
+  return await say(a,b.name+" · disease cured");
+ }
+ if(name==="Sleep"){
+  let pool=await dice(a,"2d4","Sleep · Hit Dice");
+  for(const v of targets.sort((v,w)=>hd(v)-hd(w))){
+   if(undead(v)||hd(v)>4||hd(v)===4&&v.system.training.hdBonus>=3||hd(v)>pool){await say(a,v.name+" · unaffected");continue}
+   pool-=hd(v);
+   await effect(a,v,action,x,custom);
+  }
+  return;
+ }
+ let area=null;
+ if(areaRule)area=await dice(a,areaRule.roll(rank),name);
+ if(name==="Hold Person"){
+  action.penalty=holdPenalty(targets.length,action.kind);
+  if(action.kind!=="wizard"&&targets.length>1){
+   const cap=await dice(a,"1d4","Hold Person · maximum victims in selection order");
+   targets.splice(cap);
+  }
+ }
+ for(const [i,v] of targets.entries()){
+  const missiles=Math.min(5,Math.ceil(rank/2));
+  await effect(a,v,action,x,custom,area,Math.floor(missiles/targets.length)+(i<missiles%targets.length?1:0));
+ }
+ }finally{running.delete(a.uuid)}
+}
+
+async function effect(a,b,action,x,custom,area,missiles){
+ const {name,rank}=action;
+ const charm=["Charm Person","Charm Person or Mammal","Charm Monster","Suggestion"].includes(name);
+ const school=charm||["Hold Person","Sleep"].includes(name)?"Enchanter":
+ ["Haste","Slow","Burning Hands"].includes(name)?"Transmuter":
+ Object.hasOwn(areas,name)||name==="Magic Missile"?"Invoker":["Fear","Blindness","Deafness"].includes(name)?"Illusionist":null;
+ const resist=async()=> {
+  if(school==="Illusionist"&&b.system.identity.race==="Duergar")return true;
+  if(charm&&has(b,"Druid")&&classLevel(b,"Druid")>=7&&a.system.training.creature==="Woodland")return true;
+  if(wisdom(stat(b,"wisdom")).immune.some(n=>n.toLowerCase()===name.toLowerCase()))return true;
+  if(school==="Illusionist"&&intelligence(stat(b,"intelligence")).illusion>=(action.level||2))return true;
+  if(innateMR(b)&&a!==b&&await dice(b,"1d100","Magic resistance ≤ "+innateMR(b))<=innateMR(b))return true;
+  if(charm||name==="Sleep"){
+   const rule=await ADND2E.RuleEngine.checkResistance(b,charm?"spell.charm":"spell.sleep");
+   if(rule.applicable){
+    await rule.roll.toMessage({speaker:ChatMessage.getSpeaker({actor:b}),flavor:esc(name+" · resistance ≤ "+rule.chance+"%")});
+    return rule.resisted;
+   }
+  }
+  return false;
+ };
+ if(name==="Magic Missile"){
+  if(shielded(b,x.rear))return say(b,"Shield blocks Magic Missile");
+  let real=0;
+  for(let i=0;i<missiles;i++)if(!await imageTarget(b,true,a))real++;
+  if(!real)return;
+  missiles=real;
+  await magicImpact(b,real);
+ }else if(area!=null||custom?.mode==="damage")await magicImpact(b,1);
+ if(name==="Hold Person"&&immune(b,"paralyzed")||name==="Fear"&&immune(b,"frightened"))return say(b,name+" - immune");
+ if(await resist())return say(b,name+" · resisted");
+ const schoolMod=school&&action.kind==="wizard"?Number(specialist(b)===school)-Number(specialist(a)===school):0;
+ const guard=(school==="Illusionist"?wisdom(stat(b,"wisdom")).mind:0)+(a.system.identity.alignment.endsWith("E")?b.system.training.protection:0)+Number(shielded(b,x.rear));
+ if(name==="Fear"){
+  if(await save(b,"spell",schoolMod+guard)!==false)return;
+  await grant(a,b,"frightened","Fear - "+a.name,[],rank);
+  return say(b,"Fear - flee for "+rank+" rounds");
+ }
+ if(name==="Mirror Image"||name==="Stoneskin")return castDefense(a,b,name,rank,dice,grant);
+ if(name==="Protection From Normal Missiles"){
+  await grant(a,b,name,name+" · "+a.name,[],10*rank);
+  return say(b,name+" · "+10*rank+" rounds");
+ }
+ const source=name+" · "+a.name;
+ const apply=(kind,changes=[],rounds=0,statuses=[])=>grant(a,b,kind,source,changes,rounds,"icons/svg/aura.svg",statuses);
+ if(custom){
+  const success=custom.save&&await save(b,"spell",Number(shielded(b,x.rear)));
+  if(success&&custom.save==="negate")return;
+  const n=["record","mark"].includes(custom.mode)?0:await dice(a,custom.value,name);
+  const amount=success?Math.floor(n/2):n;
+  const key={attack:"training.attack",armorClass:"combat.armorClass",movement:"resources.movement",saves:"training.save"}[custom.mode];
+  if(key||custom.mode==="mark")await apply(name,key?[add(key,amount)]:[],Number(custom.rounds));
+  if(["heal","damage"].includes(custom.mode))await adjust(a,b,Math.abs(amount)*(custom.mode==="heal"?1:-1));
+  return say(a,name+" → "+b.name+" · "+(custom.note||custom.mode));
+ }
+ if(Object.hasOwn(cures,name)){
+  if(undead(b))return say(b,"Undead · no healing");
+  const amount=cures[name]?await dice(a,cures[name],name):Math.max(0,b.system.resources.hitPoints.max-b.system.resources.hitPoints.value-await dice(a,"1d4","Heal · remaining damage"));
+  if(name==="Heal")for(const id of ["disease","blind"])await remove(b,id);
+  return adjust(a,b,amount);
+ }
+ if(area!=null){
+  const elemental=has(b,"Druid")&&["fire","lightning"].includes(areas[name].element)?2:0;
+  const ok=!areas[name].noSave&&await save(b,"spell",schoolMod+guard+elemental-(name==="Lightning Bolt"?defense(b):0));
+  return adjust(a,b,-(ok?Math.floor(area/2):area));
+ }
+ if(name==="Magic Missile"){
+
+  return adjust(a,b,-await dice(a,missiles+"d4 + "+missiles,name));
+ }
+ if(name==="Aid"){
+  const temporary=await dice(a,"1d8","Aid · temporary HP");
+  await grant(a,b,name,source,[add("training.attack",1),add("training.save",1)],rank+1,"icons/svg/aura.svg",[],{temporary});
+  return say(a,b.name+" · Aid +"+temporary+" temporary HP for "+(rank+1)+" rounds");
+ }
+ if(name==="Haste"||name==="Slow"){
+  const fast=name==="Haste",opposite=fast?"Slow":"Haste";
+  if(!fast&&await save(b,"spell",schoolMod+guard-4)!==false)return;
+  if(active(b,opposite)){
+   await clear(b,opposite);
+   return say(a,name+" cancels "+opposite+" · "+b.name);
+  }
+  const changes=fast?[add("combat.initiativeModifier",-2)]:[add("training.attack",-4),add("combat.armorClass",4)];
+  changes.push({...add("resources.movement",fast?2:0.5,"multiply"),priority:100});
+  await apply(name,changes,rank+3);
+  if(fast){
+   await b.update({"system.training.magicalYears":b.system.training.magicalYears+1});
+   const con=stat(b,"constitution"),chance=shockChance(con);
+   const roll=await dice(b,"1d100","Haste · System Shock · CON "+con+" · need ≤ "+chance);
+   if(roll>chance){
+    await clear(b,name);
+    await grant(b,b,"shockDeath","Dead · failed System Shock",[],0,"icons/svg/skull.svg",["dead"],{died:game.time?.worldTime??0});
+    return say(b,"System Shock failed · Dead · +1 magical year");
+   }
+  }
+  return say(a,b.name+" · "+name+" · "+(rank+3)+" rounds"+(fast?" · +1 magical year · System Shock survived":""));
+ }
+ if(name==="Cure Blindness or Deafness"){
+  await remove(b,x.condition);
+  return say(a,b.name+" · removed "+x.condition);
+ }
+ if(name==="Deafness"){
+  if(await save(b,"spell",schoolMod+guard)!==false)return;
+  await apply("deaf",[],0,["deaf"]);
+ }
+ else if(name==="Sleep")await apply("sleep",[],5*rank,["sleep"]);
+ else if(charm||name==="Hold Person"){
+  const wis=wisdom(stat(b,"wisdom")).mind;
+  const bonus=name==="Charm Person"&&Number.isSafeInteger(x.damage)&&x.damage>=0?Math.min(x.damage,9999):0;
+  if(await save(b,"spell",wis+bonus+(action.penalty??0)+schoolMod+guard+(has(b,"Psionicist")?2:0))!==false)return;
+  if(charm)await apply("charm",[],0,["charmed"]);
+  else await apply("paralyzed",[],2*rank,["paralysis"]);
+ }
+ else if(["Cure Disease","Remove Paralysis","Neutralize Poison","Remove Fear"].includes(name)){
+  const kind={"Cure Disease":"disease","Remove Paralysis":"paralyzed","Neutralize Poison":"poisoned","Remove Fear":"frightened"}[name];
+  await remove(b,kind);
+ }
+ else if(name==="Shield")await apply(name,[],5*rank);
+ else if(name==="Bless")await apply(name,[add("training.attack",1),add("training.morale",1)],6);
+ else if(name==="Chant"||name==="Prayer")await apply(name,[add("training.attack",1),add("training.save",1),add("training.damage",1)],name==="Prayer"?rank:0);
+ else if(name==="Infravision")await apply(name,[override("token.sight.enabled",true),override("token.sight.visionMode","darkvision"),addTokenRange(60)],60*rank);
+ else if(name==="Blindness"){
+  if(await save(b,"spell",schoolMod+guard)!==false)return;
+  await apply("blind",[override("token.sight.enabled",false),add("training.attack",-4)],0,["blind"]);
+ }
+ else if(name==="Detect Magic"){
+  const token=visibleToken(a);
+  const detected=canvas.tokens.placeables.filter(v=>v.visible&&v.actor&&v!==token&&distance(token,v)<=60&&Array.from(v.actor.allApplicableEffects()).some(e=>e.active&&e.origin));
+  await apply(name,[],2*rank);
+  return say(a,"Magical effects within 60 ft · "+(detected.map(t=>t.name).join(", ")||"None detected"),[game.user.id]);
+ }
+ else if(name==="Blur")await apply(name,[add("combat.armorClass",-2)],rank+3);
+ else if(name==="Invisibility")await apply(name,[],0,["invisible"]);
+ else if(name==="Faerie Fire")await apply(name,[add("combat.armorClass",2),override("token.light.dim",5)],4*rank);
+ else if(name==="Dancing Lights")await apply(name,[override("token.light.bright",10),override("token.light.dim",20)],2*rank);
+ else if(name==="Enlarge")await apply(name,[override("token.texture.scaleX",1+rank/10),override("token.texture.scaleY",1+rank/10)],5*rank);
+ else if(name==="Dispel Magic"){
+  for(const e of [...b.effects]){
+   if(!e.active||!e.origin||!e.getFlag(ns,"kind")||["shape","disease","song","empathy","shockDeath","dead"].includes(e.getFlag(ns,"kind")))continue;
+   const caster=await fromUuid(e.origin);
+   if(e.origin===a.uuid||await dice(a,"1d20","Dispel · "+e.name)>=Math.min(20,Math.max(1,11+(caster?.system?.identity?.level??rank)-rank)))await e.delete();
+  }
+ }
+ else if(name==="Fly")await apply(name,[add("resources.movement",18,"override")],rank*10);
+ else if(name==="Protection From Evil")await apply(name,[add("training.protection",2)],3*rank);
+ else await apply(name,[],name==="Detect Magic"?2*rank:0);
+ return say(a,name+" → "+b.name);
+}
+function addTokenRange(feet){return {key:"token.sight.range",type:"upgrade",value:String(feet)}}

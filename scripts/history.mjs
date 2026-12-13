@@ -1,0 +1,91 @@
+// Serialize GM actions and their undo so simultaneous damage cannot use the same old HP.
+const ns="adnd2e-native";
+let pending=Promise.resolve();
+export function queue(fn){
+ const result=pending.then(fn);
+ pending=result.catch(()=>{});
+ return result;
+}
+const fields=["training.exceptional","magic.known","magic.schools","training.initialCon","training.revived","training.conLoss","training.failedRevival","training.bedDays","resources.hitPoints.value","training.round","training.strikes","training.used","training.weekly","training.song","training.magicalYears","magic.prepared"];
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function snapshot(a){
+ const data=a.toObject().system;
+ const values=Object.fromEntries(fields.map(k=>[k,foundry.utils.getProperty(data,k)]));
+ const effects=new Map(a.effects.map(e=>{
+  const raw=e.toObject();
+  delete raw._stats;
+  return [e.id,raw];
+ }));
+ const ammo=new Map(a.items.filter(i=>i.type==="equipment"&&i.system.ammo).map(i=>[i.id,[i.system.quantity,i.system.equipped]]));
+ const plans=new Map((game.combat?.combatants?.filter(c=>c.actor?.uuid===a.uuid)??[]).map(c=>[c.id,c.getFlag(ns,"plan")??null]));
+ return {values,effects,ammo,plans};
+}
+function diff(actor,before){
+ const after=snapshot(actor);
+ const edits=fields.filter(k=>!equal(before.values[k],after.values[k])).map(k=>[k,before.values[k],after.values[k]]);
+ const ids=new Set([...before.effects.keys(),...after.effects.keys()]);
+ const effects=[...ids].filter(k=>!equal(before.effects.get(k),after.effects.get(k)))
+  .map(k=>[k,before.effects.get(k)??null,after.effects.get(k)??null]);
+ const ammo=[...before.ammo].filter(([id,v])=>after.ammo.has(id)&&!equal(v,after.ammo.get(id))).map(([id,v])=>[id,v,after.ammo.get(id)]);
+ const declarations=[...before.plans].filter(([id,v])=>after.plans.has(id)&&v!==after.plans.get(id))
+  .map(([id,v])=>[id,v,after.plans.get(id),game.combat.id,game.combat.getFlag(ns,"roundState")?.key]);
+ return edits.length||effects.length||ammo.length||declarations.length?{uuid:actor.uuid,edits,effects,ammo,declarations}:null;
+}
+export function tracked(a,tokens,name,fn){
+ if(!game.user.isGM)return fn();
+ return queue(async()=>{
+  const actors=[...new Map([a,...tokens.map(t=>t.actor)].map(v=>[v.uuid,v])).values()];
+  const before=actors.map(snapshot);
+  try{return await fn()}
+  finally{
+   const changes=actors.map((v,i)=>diff(v,before[i])).filter(Boolean);
+   if(changes.length){
+    const label=a.name+" · "+name+" → "+actors.filter(v=>changes.some(c=>c.uuid===v.uuid)).map(v=>v.name).join(", ");
+    await ChatMessage.create({whisper:[game.user.id],content:foundry.utils.escapeHTML(label),
+     flags:{[ns]:{undo:{changes,done:false}}}});
+   }
+  }
+ });
+}
+async function restore(msg){
+ const undo=msg.getFlag(ns,"undo");
+ if(!game.user.isGM||!msg.isAuthor||!undo||undo.done)return;
+ const plans=[];
+ for(const change of undo.changes){
+  const actor=await fromUuid(change.uuid);
+  if(!actor||actor.documentName!=="Actor")throw Error("Actor no longer available.");
+  const now=snapshot(actor);
+  const conflict=(change.declarations??[]).some(([id,,end,b,key])=>game.combat?.id!==b||game.combat.getFlag(ns,"roundState")?.key!==key||now.plans.get(id)!==end)
+    ||(change.ammo??[]).some(([id,old,end])=>!equal(now.ammo.get(id),end)||old[1]&&[...now.ammo].some(([k,v])=>k!==id&&v[1]))
+    ||change.edits.some(([k,,end])=>!fields.includes(k)||!equal(now.values[k],end))
+    ||change.effects.some(([id,,end])=>!equal(now.effects.get(id)??null,end));
+  if(conflict)throw Error(actor.name+" changed since this action. Undo newer actions first.");
+  plans.push({actor,...change});
+ }
+ for(const {actor,edits,effects,ammo=[],declarations=[]} of plans){
+  for(const [id,[quantity,equipped]] of ammo)await actor.items.get(id).update({"system.quantity":quantity,"system.equipped":equipped});
+  const remove=effects.filter(([,old,end])=>end&&!old).map(([id])=>id);
+  const add=effects.filter(([,old,end])=>old&&!end).map(([,old])=>old);
+  const update=effects.filter(([,old,end])=>old&&end).map(([,old])=>old);
+  if(remove.length)await actor.deleteEmbeddedDocuments("ActiveEffect",remove);
+  if(update.length)await actor.updateEmbeddedDocuments("ActiveEffect",update,{diff:false,recursive:false});
+  if(add.length)await actor.createEmbeddedDocuments("ActiveEffect",add,{keepId:true});
+  if(edits.length)await actor.update(Object.fromEntries(edits.map(([k,old])=>["system."+k,old])));
+  for(const [id,old] of declarations)await game.combat.combatants.get(id).update({["flags."+ns+".plan"]:old});
+ }
+ await msg.update({["flags."+ns+".undo"]:{done:true,changes:[]}});
+}
+Hooks.on("renderChatMessageHTML",(msg,html)=>{
+ if(!game.user.isGM||!msg.isAuthor)return;
+ const undo=msg.getFlag(ns,"undo");
+ if(!undo)return;
+ const btn=document.createElement("button");
+ btn.type="button";btn.disabled=undo.done;
+ btn.textContent=undo.done?"Undone":"Undo action · Αναίρεση";
+ btn.onclick=async()=>{
+  btn.disabled=true;
+  try{await queue(()=>restore(msg))}
+  catch(e){ui.notifications.warn(e.message);btn.disabled=false}
+ };
+ (html.querySelector(".message-content")??html).append(btn);
+});
