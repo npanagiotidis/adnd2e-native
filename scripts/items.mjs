@@ -1,3 +1,4 @@
+import {damagePlan} from "./criticals.mjs";
 import {onGround,validateStack} from "./load.mjs";
 import {classLevel} from "./core.mjs";
 import {trainingFor,weaponNames} from "./proficiencies.mjs";
@@ -79,9 +80,10 @@ export async function weaponDamage(a,mode,fallback,reduce=false,opts={}){
  const extra=(opts.training??trainingFor(a,weapon,opts.projectile)).damage;
  const ability=opts.naturalStrike?0:physical(a,opts.category||weapon.system.category||opts.weapon,{...opts,strBow:weapon.system.strBow??opts.strBow}).damage;
  const bonus=extra+(weapon.system.magicBonus??0)+weapon.system.damageBonus+a.system.training.damage+ability;
- const roll=await new Roll("("+damage+") * "+factor+" + ("+bonus+")").evaluate();
- const penalty=reduce?reduction(roll)*factor:0;
+ const plan=damagePlan(damage,factor,bonus,opts.critical);
+ const roll=await new Roll(plan.formula).evaluate({maximize:plan.maximize});
+ const penalty=reduce?reduction(roll)*plan.multiplier:0;
  const points=Math.max(1,roll.total-penalty);
- await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML(weapon.name+(ammo?" · "+ammo.name:"")+(large?" · L+":" · S/M")+" · damage · STR "+ability+(reduce?" · protection −"+penalty+" · applied "+points:""))});
+ await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML((plan.label?plan.label+" - ":"")+weapon.name+(ammo?" · "+ammo.name:"")+(large?" · L+":" · S/M")+" · damage · STR "+ability+(reduce?" · protection −"+penalty+" · applied "+points:""))});
  return points;
 }

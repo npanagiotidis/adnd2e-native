@@ -5,6 +5,7 @@ foundry:{applications:{api:{HandlebarsApplicationMixin:x=>class{}},sheets:{}},ut
 CONFIG:{statusEffects:[]},canvas:{ready:false,grid:{measurePath:()=>({distance:0})}},game:{user:{id:"gm",isGM:true},actors:[]},
 ChatMessage:{getSpeaker:()=>({}),create:async m=>msgs.push(m)},document:{createElement:()=>({})},ui:{notifications:{warn:m=>{throw Error(m)}}},
 Roll:class{constructor(f){this.formula=f;formulas.push(f)}async evaluate(){this.total=rolls.shift();assert.ok(Number.isInteger(this.total),this.formula);this.dice=[{total:this.total,results:[{result:this.total}]}];return this}async toMessage(){}}});
+game.settings={get:(_,k)=>({criticalMode:"normal",fumbleMode:"none"})[k]};
 const play=await import("../scripts/play.mjs");
 const d=await import("../scripts/defenses.mjs");
 let uid=0;
@@ -389,4 +390,183 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  assert.ok(!play.blocked(w)&&play.blocked(v));assert.equal(v.effects[0].toObject().duration.value,null);await undo();
  assert.throws(()=>play.conditionAction(v,{...opts,key:"poisoned",fail:"bad"}),/dice/);
  console.log("Group conditions, player saves, immunity, duration, removal and undo OK");
+}
+{
+ const patient=make("Wounded"),cleric=make("Cleric");
+ const {woundView,isDead}=await import("../scripts/dying.mjs");
+ globalThis.fromUuid=async id=>id===patient.uuid?patient:cleric;
+ const health=()=>patient.system.resources.hitPoints.value;
+ const damage=n=>play.actionLocal(patient,"damage",null,{querySelector:()=>({value:n})});
+ const local=cmd=>play.actionLocal(patient,cmd);
+ play.connect((a,id)=>({kind:"wizard",name:id,level:1}),async()=>false);
+ const cast=async(id,n)=>{
+  cleric.system.magic.prepared=[id];game.user.targets=[{actor:patient,id:"t"}];
+  if(n)rolls.push(n);
+  await play.dispatch(cleric,{id});
+ };
+ await damage(40);assert.equal(health(),0);assert.ok(play.blocked(patient)&&woundView(patient).dying);
+ await local("bleed");assert.equal(health(),-1);
+ await local("aid");assert.ok(woundView(patient).stable);assert.equal(health(),-1);
+ await assert.rejects(local("bleed"),/No active/);
+ await damage(2);assert.ok(woundView(patient).dying);assert.equal(health(),-3);
+ await cast("Cure Light Wounds",2);assert.ok(woundView(patient).stable);assert.equal(health(),-1);
+ await cast("Cure Light Wounds",3);assert.equal(health(),2);assert.equal(woundView(patient),null);assert.ok(!play.blocked(patient));
+ await undo();assert.ok(woundView(patient).stable);
+ await play.setSheetHP(patient,5);assert.ok(!play.blocked(patient));
+ const combat=game.combat={id:"testBattle",started:true,round:1,combatants:[{actor:patient},{actor:patient}].map((c,i)=>({...c,id:String(i),getFlag:()=>null})),getFlag:()=>null};
+ play.registerBleeding();
+ const tick=async(round,direction=1)=>{combat.round=round;await hooks.updateCombat(combat,{round},{direction})};
+ await damage(12);assert.equal(health(),-7);
+ await tick(1);assert.equal(health(),-7);
+ await Promise.all([tick(2),tick(2)]);assert.equal(health(),-8);
+ await tick(1,-1);await tick(2);assert.equal(health(),-8);
+ await local("aid");await tick(3);assert.equal(health(),-8);
+ await damage(1);assert.equal(health(),-9);await tick(4);
+ assert.ok(isDead(patient));assert.equal(health(),-10);assert.equal(patient.effects.length,1);
+ await tick(5);assert.equal(health(),-10);
+ await assert.rejects(cast("Cure Light Wounds"),/revival/);assert.equal(cleric.system.magic.prepared.length,1);
+ await undo();assert.equal(health(),-9);assert.ok(woundView(patient).dying);
+ delete game.combat;
+ await play.setSheetHP(patient,-13);assert.ok(isDead(patient));await undo();
+ await local("markDeath");assert.ok(isDead(patient));assert.equal(patient.effects.length,1);await undo();
+ patient.type="npc";await damage(4);assert.ok(!isDead(patient));assert.equal(woundView(patient),null);
+ console.log("Bleeding, First Aid, recovery, duplicate and reversed rounds, automatic death, undo and NPC exclusion OK");
+}
+{
+ const {execute,plan}=await import("../scripts/declarations.mjs");
+ const {woundView}=await import("../scripts/dying.mjs");
+ const helper=make("Helper"),patient=make("Patient"),gm=game.user;
+ const scene=canvas.scene={id:"rescue",tokens:new Map()};
+ const player={id:"P",active:true,viewedScene:scene.id};
+ game.users={activeGM:gm,get:id=>id===player.id?player:gm};
+ game.scenes=new Map([[scene.id,scene]]);
+ globalThis.fromUuid=async id=>id===helper.uuid?helper:patient;
+ helper.testUserPermission=u=>u===player||u===gm;
+ ChatMessage.getSpeakerActor=()=>helper;
+ const token={id:"target",parent:scene,actor:patient};
+ scene.tokens.set(token.id,token);
+ const phase={open:true,key:"rescue1"};
+ const battle=game.combat={id:"b",scene,started:true,round:1,getFlag:(n,k)=>k==="roundState"?phase:null};
+ const c=battle.combatant={id:"h",actor:helper,parent:battle,flags:{[ns]:{}},getFlag(n,k){return this.flags[n][k]},
+  async update(p){for(const [k,v] of Object.entries(p))k.includes(".")?set(this,k,v):this[k]=v}};
+ battle.turns=battle.combatants=[c];battle.combatants.get=()=>c;
+ Object.assign(helper.system.combat,{initiativeModifier:2,weaponSpeed:8});
+ const aid={name:"First Aid"};
+ game.user.targets=[token];
+ await assert.rejects(play.dispatch(helper,aid),/bleeding/);
+ await play.setSheetHP(patient,-4);
+ const request=async()=>{
+  game.user=player;player.targets=[token];
+  const msg=await play.dispatch(helper,aid);game.user=gm;
+  await hooks.createChatMessage(msg,{},player.id);
+ };
+ rolls.push(7);await request();
+ assert.equal(formulas.at(-1),"1d10 + (2)");assert.equal(plan(c).author,"P");assert.equal(plan(c).speed,0);
+ assert.equal(plan(c).status,"pending");assert.ok(woundView(patient).dying);
+ await assert.rejects(play.dispatch(helper,aid),/Already declared/);
+ phase.open=false;game.user.targets=[];player.targets=[];
+ await execute(battle,play.resolve);assert.ok(woundView(patient).stable);
+ assert.equal(patient.system.resources.hitPoints.value,-4);assert.equal(plan(c).status,"done");
+ await undo();assert.ok(woundView(patient).dying);assert.equal(plan(c).status,"pending");
+ await play.actionLocal(patient,"aid");await execute(battle,play.resolve);
+ assert.equal(plan(c).status,"done");assert.ok(woundView(patient).stable);
+ await play.setSheetHP(patient,-6);gm.targets=[token];
+ await assert.rejects(play.dispatch(helper,aid),/declaration phase/);
+ delete game.combat;await request();assert.ok(woundView(patient).stable);
+ await undo();assert.ok(woundView(patient).dying);
+ gm.targets=[token,token];await assert.rejects(play.dispatch(helper,aid),/one other/);
+ gm.targets=[{actor:helper}];await assert.rejects(play.dispatch(helper,aid),/one other/);
+ console.log("Player First Aid, normal initiative, target lock, duplicate prevention, stale action, undo and out of combat OK");
+}
+{
+ const {registerCriticals,damagePlan}=await import("../scripts/criticals.mjs");
+ const modes={},settings={};
+ game.settings={register(n,k,v){settings[k]=v;modes[k]=v.default},get:(_,k)=>modes[k]};
+ registerCriticals();
+ assert.deepEqual(modes,{criticalMode:"maximum",houseTrigger:"twenty",fumbleMode:"table"});
+ assert.equal(settings.criticalMode.scope,"world");assert.equal(settings.fumbleMode.config,true);
+ assert.equal(damagePlan("2d4+1",2,3,"dice").formula,"(4d4+1) * 2 + (3)");
+ assert.equal(damagePlan("1d8",1,2,"double").formula,"((1d8) * 1 + (2)) * 2");
+ const actor=make("Warrior"),target=make("Defender");
+ globalThis.fromUuid=async id=>id===actor.uuid?actor:target;
+ actor.system.identity.className="Fighter";
+ actor.system.proficiencies={weapons:["Long sword"],specialty:"Long sword",nonweapon:[]};
+ const sword=structuredClone(catalog.find(i=>i.name==="Long sword"));
+ sword.id="sword";sword.update=async p=>{for(const [k,v] of Object.entries(p))set(sword,k,v)};
+ Object.assign(sword.system,{equipped:true,damageBonus:0,ground:false,bag:""});
+ actor.items=[sword];actor.items.get=id=>actor.items.find(i=>i.id===id);
+ actor.toggleStatusEffect=async (id,{active})=>{
+  assert.equal(id,"prone");assert.ok(active);
+  await actor.createEmbeddedDocuments("ActiveEffect",[{statuses:[id],flags:{[ns]:{}}}]);
+ };
+ const old=Roll.prototype.evaluate;
+ Roll.prototype.evaluate=async function(opts){
+  if(!opts?.maximize)return old.call(this);
+  assert.equal(this.formula,"(1d8) * 1 + (2)");
+  this.total=10;this.dice=[{results:[{result:8}]}];return this;
+ };
+ const strike=async (...nums)=>{
+  game.user.targets=[{actor:target,id:"T"}];rolls.push(...nums);
+  await play.dispatch(actor,x);assert.equal(rolls.length,0);
+ };
+ const hp=()=>target.system.resources.hitPoints.value;
+ await strike(20);assert.equal(hp(),30);await undo();assert.equal(hp(),40);
+ await strike(19,5);assert.equal(hp(),35);await undo();
+ for(const n of [1,2,3,4,5,6]){
+  await strike(1,n);assert.equal(formulas.at(-1),"1d6");
+  assert.equal(hp(),40);
+  assert.equal(actor.effects.some(e=>e.statuses.has("prone")),n<=2);
+  assert.equal(sword.system.ground,n===3||n===4);
+  if(n<=4)await undo();
+  assert.ok(sword.system.equipped&&!sword.system.ground);assert.equal(actor.effects.length,0);
+ }
+ modes.criticalMode="dice";await strike(20,12);assert.equal(formulas.at(-1),"(2d8) * 1 + (2)");await undo();
+ modes.criticalMode="double";await strike(20,16);assert.equal(hp(),24);await undo();
+ modes.fumbleMode="dex";await strike(1,2);assert.equal(formulas.at(-1),"1d20");
+ await strike(1,19,3);assert.ok(sword.system.ground);await undo();
+ modes.fumbleMode="manual";await strike(1);assert.match(msgs.at(-1).content,/GM decides/);
+ modes.fumbleMode="none";await strike(1);
+ const {criticalHit,injuryPlan}=await import("../scripts/criticals.mjs");
+ assert.equal(Object.keys(settings.criticalMode.choices).length,8);
+ modes.criticalMode="tactics";
+ assert.equal(criticalHit(20,21,17),null);assert.equal(criticalHit(18,19,14),"tactics");assert.equal(criticalHit(17,25,10),null);
+ assert.equal(damagePlan("1d6",2,4,"tactics").formula,"(3d6) + (4)");
+ await strike(18,13);assert.equal(hp(),27);assert.equal(formulas.at(-1),"(2d8) + (2)");await undo();
+ modes.criticalMode="plus";modes.houseTrigger="nineteen";
+ assert.equal(criticalHit(19,19,20),null);assert.equal(criticalHit(18,19,14),null);
+ await strike(19,15);assert.equal(formulas.at(-1),"(1d8 + 8) * 1 + (2)");await undo();
+ modes.criticalMode="extra";assert.equal(criticalHit(19,25,14),null);
+ await strike(20,5,20,6,15,4);assert.equal(hp(),25);await undo();assert.equal(hp(),40);
+ modes.criticalMode="injury";target.system.combat.saves.paralyzation=10;
+ let saveKey;play.connect(()=>null,async(b,k)=>{saveKey=k;return false},()=>({target:10,bonus:0}));
+ await strike(18,5,6,11,3);assert.equal(saveKey,"paralyzation");assert.equal(hp(),29);
+ assert.match(msgs.at(-2).content,/Minor bleeding/);await undo();
+ target.system.training.size="T";target.hasPlayerOwner=true;target.testUserPermission=()=>true;
+ assert.equal(injuryPlan(actor,target,sword).severity,"2d8");
+ await strike(20,8,13,16);assert.equal(formulas.at(-1),"(3d8) + (2)");assert.equal(hp(),24);
+ const card=msgs.filter(m=>m.flags?.[ns].areaSave).at(-1);assert.equal(card.flags[ns].areaSave.rows[0].category,"Death");
+ const {receiveSave}=await import("../scripts/area-saves.mjs");
+ await receiveSave({author:game.user,getFlag:()=>({id:card.id,i:0}),rolls:[{formula:"1d20",dice:[{faces:20,results:[{result:19}]}],total:19}]},game.user.id,play.applyPlayerSave);
+ assert.equal(card.flags[ns].areaSave.rows[0].ok,true);assert.equal(hp(),24);await undo();await undo();assert.equal(hp(),40);
+ await strike(20,5,7,9);
+ const failed=msgs.filter(m=>m.flags?.[ns].areaSave).at(-1);
+ assert.match(failed.flags[ns].areaSave.rows[0].risk,/Major bleeding/);
+ const request={author:game.user,getFlag:()=>({id:failed.id,i:0}),rolls:[{formula:"1d20",dice:[{faces:20,results:[{result:2}]}],total:2}]};
+ await receiveSave(request,game.user.id,play.applyPlayerSave);
+ await receiveSave(request,game.user.id,play.applyPlayerSave);
+ assert.equal(target.effects.length,1);
+ assert.equal(target.effects[0].getFlag(ns,"injury").bleed,2);
+ assert.equal(target.effects[0].toObject().system.changes[0].value,"-2");
+ const battle={id:"injury",started:true,combatants:[{actor:target},{actor:target}]};
+ rolls.push(2);
+ await hooks.updateCombat(battle,{round:2},{});
+ await hooks.updateCombat(battle,{round:2},{});
+ assert.equal(hp(),29);
+ await undo();assert.equal(hp(),31);
+ await undo();assert.equal(target.effects.length,0);
+ await undo();assert.equal(hp(),40);
+ console.log("Player injury, periodic damage, duplicate protection and undo OK");
+ console.log("DMG extra attack chains, house thresholds, C&T I/II, player death saves and undo OK");
+ Roll.prototype.evaluate=old;
+ console.log("Critical modes, natural results, all six fumbles, DEX, Ground, Prone and Undo OK");
 }

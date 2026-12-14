@@ -1,3 +1,5 @@
+import {injuryFor} from "./injuries.mjs";
+import {criticalHit,injuryPlan,resolveFumble} from "./criticals.mjs";
 import {findMember,bonuses} from "./tactics.mjs";
 import {trainingFor} from "./proficiencies.mjs";
 import {physicalDefense,intercept} from "./defenses.mjs";
@@ -24,7 +26,20 @@ function auraPenalty(a,mode){
   canvas.grid.measurePath([source.center,t.center]).distance<=10)?-1:0;
 }
 
-export async function attack(a,x,tokens,schedule,adjust,naturalName=""){
+export async function attack(a,x,tokens,schedule,adjust,naturalName="",injurySave,onHit){
+ let landed=false,bonus=false;
+ do{
+  const chain={again:false,bonus};
+  const hit=await strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain);
+  if(hit===true){landed=true;if(onHit)await onHit()}
+  if(!chain.again)break;
+  if(chain.empty){await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:a}),content:"Extra attack cancelled - no ammunition left."});break}
+  bonus=true;
+  x={...x,extra:true,charge:false,brace:false,pursuit:false,mode:x.mode==="backstab"?"":x.mode};
+ }while(true);
+ return landed;
+}
+async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain){
  if(tokens.length>1)throw Error("Select at most one target.");
  const b=tokens[0]?.actor;
  if(a.effects.some(e=>e.active&&e.getFlag("adnd2e-native","kind")==="turned"))throw Error("Turned · end the effect before attacking.");
@@ -51,20 +66,39 @@ export async function attack(a,x,tokens,schedule,adjust,naturalName=""){
  const extra=tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
  const roll=await new Roll("1d20 + ("+(x.bonus+extra)+")").evaluate();
  const natural=roll.dice[0].total,needed=a.system.combat.thac0-ac;
+ const critical=criticalHit(natural,roll.total,needed);
+ chain.again=critical==="extra";
  const hit=natural===20||(natural!==1&&roll.total>=needed);
  if(resolved?.ammo){
   const quantity=resolved.ammo.system.quantity-1;
+  chain.empty=quantity===0;
   await resolved.ammo.update({"system.quantity":quantity,"system.equipped":quantity>0});
  }
  if(schedule.combat&&!x.extra)await a.update({"system.training.round":schedule.key,"system.training.strikes":schedule.used+1});
  for(const e of a.effects.filter(e=>e.active&&e.getFlag("adnd2e-native","kind")==="Invisibility"))await e.delete();
  const speaker=ChatMessage.getSpeaker({actor:a});
- await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML((naturalName?naturalName+" · ":"")+(b?.name??"Manual")+(x.charge?" · Charge +2":x.pursuit?" · Rear +2":x.brace?" · Set vs charge":"")+(tactics.ac?" · Charging AC +1":"")+(training.label?" · "+training.label+" "+training.hit:"")+(load?" · Load "+load:"")+" · Ability "+ability.hit+" · AC "+ac+" · Need "+needed+" · "+(hit?"Hit":"Miss"))});
+ await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML((chain.bonus?"Extra attack - ":"")+(naturalName?naturalName+" · ":"")+(b?.name??"Manual")+(x.charge?" · Charge +2":x.pursuit?" · Rear +2":x.brace?" · Set vs charge":"")+(tactics.ac?" · Charging AC +1":"")+(training.label?" · "+training.label+" "+training.hit:"")+(load?" · Load "+load:"")+" · Ability "+ability.hit+" · AC "+ac+" · Need "+needed+" · "+(natural===1?"Natural 1 - Miss":critical?"Natural "+natural+" - Critical Hit":hit?"Hit":"Miss"))});
+ if(natural===1)await resolveFumble(a,gear,!!naturalName||a.system.training.transformed);
  if(b&&await intercept(b,hit,protection,a))return;
  if(!hit)return;
  if(!damage)return ChatMessage.create({speaker,content:"No damage dice supplied."});
- const points=await weaponDamage(a,x.mode,{name:naturalName||"Attack",system:{damageRoll:damage,damageBonus:0}},protection.reduce,{...x,naturalStrike:!!naturalName,chargeDouble:!!x.brace||!!x.charge&&/lance/i.test(gear?.name??"")});
+ let injury,damageMode=critical;
+ if(critical==="injury"&&b){
+  const source=naturalName?{system:{kind:x.criticalKind,size:x.criticalSize}}:gear;
+  const plan=injuryPlan(a,b,source,resolved?.ammo);
+  if(plan.manual)await ChatMessage.create({speaker,content:"Missing weapon data. Double dice only. GM checks injury eligibility."});
+  else{
+   const location=await new Roll(plan.location).evaluate(),severity=await new Roll(plan.severity).evaluate();
+   await location.toMessage({speaker,flavor:"Critical hit - location"});
+   await severity.toMessage({speaker,flavor:"Critical hit - severity"});
+   if(severity.total>=13)damageMode="triple";
+   injury=injuryFor(b,plan,location.total,severity.total,worn);
+   if(!injury)await ChatMessage.create({speaker,content:"Unknown damage type. GM resolves the injury."});
+  }
+ }
+ const points=await weaponDamage(a,x.mode,{name:naturalName||"Attack",system:{damageRoll:damage,damageBonus:0}},protection.reduce,{...x,critical:damageMode,naturalStrike:!!naturalName,chargeDouble:!!x.brace||!!x.charge&&/lance/i.test(gear?.name??"")});
  if(!b||b.system.resources.hitPoints.max<=0)return ChatMessage.create({speaker,content:"Damage rolled only · select a target with maximum HP to apply automatically."});
  await adjust(a,b,-points);
+ if(injury&&injurySave)await injurySave(a,b,{...injury,weapon:naturalName||gear.name,damage:points});
  return true;
 }

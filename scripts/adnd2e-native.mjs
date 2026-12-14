@@ -1,7 +1,8 @@
+import {registerCriticals} from "./criticals.mjs";
 import {registerConditions} from "./condition-panel.mjs";
 import {conditions} from "./conditions.mjs";
 import {registerMonsterHP} from "./monster.mjs";
-import {registerPlayerSaves} from "./play.mjs";
+import {registerBleeding,registerPlayerSaves} from "./play.mjs";
 import {registerRules} from "./automation.mjs";
 import {registerParty} from "./party.mjs";
 import {prepareLoad,registerLoad} from "./load.mjs";
@@ -58,7 +59,7 @@ class AdndCharacterData extends foundry.abstract.TypeDataModel {
         nonweapon:new fields.ArrayField(new fields.SchemaField({name:text(),detail:text(),rank:integer(0,{min:0})}),{initial:[]})
       }),
       training: new fields.SchemaField({
-        size:text("M"),
+        size:text("M"),criticalBody:text("Auto"),
         transformed:new fields.BooleanField({initial:false}),attack:integer(),save:integer(),damage:integer(),protection:integer(),morale:integer(10),reaction:integer(),
         hd:new fields.NumberField({initial:0,min:0,required:true}),hdBonus:integer(),
         exceptional:integer(0,{min:0,max:100}),hitDiceLog:text(),fixedHP:integer(0),
@@ -113,9 +114,10 @@ class AdndNpcData extends AdndCharacterData {
  static defineSchema(){
   return {...super.defineSchema(),monster:new fields.SchemaField({
    xp:integer(0,{min:0}),xpAdjustment:integer(0,{min:0,max:100}),
+   bloodless:new fields.BooleanField({initial:false}),ignoreInjury:new fields.BooleanField({initial:false}),
    overrideXP:new fields.BooleanField({initial:false}),rollOnDrop:new fields.BooleanField({initial:false}),
    attacks:new fields.ArrayField(new fields.SchemaField({
-    effect:text(),rounds:integer(1,{min:0,max:9999}),saveMod:integer(0,{min:-99,max:99}),
+    criticalKind:text(),criticalSize:text(),effect:text(),rounds:integer(1,{min:0,max:9999}),saveMod:integer(0,{min:-99,max:99}),
     name:text("Natural attack"),damage:text("1d6"),count:integer(1,{min:1,max:12}),bonus:integer(0,{min:-50,max:50})
    }),{initial:[]}),special:text(),
    climate:text(),frequency:text(),organization:text(),activity:text(),diet:text(),intelligence:text(),treasure:text(),
@@ -208,7 +210,9 @@ Hooks.once("init", () => {
   registerParty();
   registerRules();
   registerPlayerSaves();
+  registerBleeding();
   registerConditions();
+  registerCriticals();
   registerMonsterHP();
   initiativeConfig();
   if(!CONFIG.statusEffects.some(s=>s.id==="petrified"))CONFIG.statusEffects.push({id:"petrified",name:"Petrified",img:"icons/svg/statue.svg"});

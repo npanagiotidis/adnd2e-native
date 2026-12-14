@@ -1,3 +1,4 @@
+import {clearWound,woundView} from "./dying.mjs";
 import {recoveryReset} from "./calendar.mjs";
 import {family} from "./core.mjs";
 import {shockChance,survival,hpMaximum} from "./abilities.mjs";
@@ -14,10 +15,11 @@ const now=()=>game.time?.worldTime??0;
 
 export function lifeView(a){
  const t=a.system.training;
- return {dead:!!deaths(a).length,chance:survival(con(a)),limit:t.initialCon||a.system.abilities.constitution.value+(t.conLoss||0)};
+ return {wound:woundView(a),dead:!!deaths(a).length,chance:survival(con(a)),limit:t.initialCon||a.system.abilities.constitution.value+(t.conLoss||0)};
 }
-async function markDeath(a,grant,shock=false){
+export async function markDeath(a,grant,shock=false){
  assert(!deaths(a).length,"Already marked dead.");
+ await clearWound(a);
  await grant(a,a,shock?"shockDeath":"dead",shock?"Dead · failed System Shock":"Dead",[],0,"icons/svg/skull.svg",["dead"],{died:now()});
 }
 export function lifeAction(a,cmd,grant){

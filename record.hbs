@@ -59,6 +59,7 @@
 </div>
 <div class="pair"><label>Size<select data-field="training.size">{{#each sizes}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label>
 <label>Creature type<select data-field="training.creature"><option value="">Unspecified</option>{{#each feat.creature}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label></div>
+<div class="row"><label>Critical anatomy<select data-field="training.criticalBody">{{#each bodies}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label><label><input type="checkbox" data-field="monster.bloodless" {{#if base.monster.bloodless}}checked{{/if}}> No bleeding</label><label><input type="checkbox" data-field="monster.ignoreInjury" {{#if base.monster.ignoreInjury}}checked{{/if}}> Ignore injuries</label></div>
 <div class="row"><button type="button" data-cmd="monster" data-arg="roll" {{#unless monster.formula}}disabled{{/unless}}>Roll HP · {{#if monster.formula}}{{monster.formula}}{{else}}Set HD{{/if}}</button>
 <label><input type="checkbox" data-field="monster.rollOnDrop" {{#if base.monster.rollOnDrop}}checked{{/if}}> Roll HP for new unlinked tokens</label></div>
 <h2>Natural attacks</h2>
@@ -71,6 +72,7 @@
 <input type="number" aria-label="Hit modifier" data-strike="bonus" data-index="{{@index}}" min="-50" max="50" value="{{bonus}}">
 <input type="text" aria-label="Damage" data-strike="damage" data-index="{{@index}}" value="{{damage}}">
 <button type="button" title="Remove attack" data-cmd="monster" data-arg="remove" data-index="{{@index}}">×</button></div>
+<div class="pair"><label>Critical type<select data-index="{{@index}}" data-strike="criticalKind"><option value="">Manual</option>{{#each types}}<option {{#if selected}}selected{{/if}}>{{k}}</option>{{/each}}</select></label><label>Attack size<select data-index="{{@index}}" data-strike="criticalSize"><option value="">Manual</option>{{#each sizes}}<option {{#if selected}}selected{{/if}}>{{k}}</option>{{/each}}</select></label></div>
 <div class="monster-proc"><label>On hit<select data-index="{{@index}}" data-strike="effect"><option value="">None</option>{{#each choices}}<option value="{{k}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
 <label>Rounds<input type="number" min="0" max="9999" data-index="{{@index}}" data-strike="rounds" value="{{rounds}}"></label>
 <label>Save modifier<input type="number" min="-99" max="99" data-index="{{@index}}" data-strike="saveMod" value="{{saveMod}}"></label></div>
@@ -228,6 +230,8 @@
 {{else}}Choose a PHB class in Character to allocate slots.{{/if}}
 </section>
 <section data-page="Combat">
+{{#if prone}}<div class="ailment"><strong>Prone</strong><button type="button" data-cmd="stand">Stand Up</button></div>{{/if}}
+<div class="row"><button type="button" data-cmd="firstAid">First Aid</button><small>Target one other bleeding character. {{#if play.combat}}Declare now, stabilize on your turn. Normal initiative.{{else}}Stabilize immediately.{{/if}} No HP restored.</small></div>
 {{#if play.combat}}
 <h2>Maneuvers</h2>
 <div class="row"><label>Attack maneuver<select data-input="maneuver"><option value="">Normal attack</option><option value="charge">Charge · MV {{play.chargeMV}}</option><option value="brace">Set vs charge</option>{{#if play.gm}}<option value="pursuit">Free rear attack vs fleeing target</option>{{/if}}</select></label>
@@ -253,6 +257,11 @@
 {{/if}}
 {{#if play.training.label}}<p>{{play.training.label}} · attack {{play.training.hit}} · damage +{{play.training.damage}}</p>{{/if}}
 {{#if s.proficiencies.specialty}}<label>Specialist point blank · bow 6–30 ft / crossbow 6–60 ft<select data-input="pointBlank"><option value="auto">Auto · scene distance</option><option value="yes">In range</option><option value="no">Out of range</option></select></label>{{/if}}
+{{#if play.life.wound}}
+<div class="wound-state {{#if play.life.wound.stable}}stable{{/if}}">
+<span><b>{{#if play.life.wound.stable}}Stable{{else}}Dying{{/if}} &middot; {{play.life.wound.hp}} HP</b><br>Unconscious &middot; {{#if play.life.wound.stable}}Bleeding stopped. Recover to 1 HP to wake.{{else}}Lose 1 HP per round. Death at -10 HP.{{/if}}</span>
+{{#if play.gm}}{{#if play.life.wound.dying}}<button type="button" data-cmd="local" data-arg="aid">GM Stabilize</button>{{#unless play.combat}}<button type="button" data-cmd="local" data-arg="bleed">Bleed 1 round</button>{{/unless}}{{/if}}{{/if}}
+</div>{{/if}}
 <details {{#if play.life.dead}}open{{else}}{{#if s.training.bedDays}}open{{/if}}{{/if}}>
 <summary>Life &amp; recovery · {{#if play.life.dead}}Dead{{else}}{{#if s.training.bedDays}}Bed rest · {{s.training.bedDays}} days remaining{{else}}Resurrection Survival {{play.life.chance}}%{{/if}}{{/if}}</summary>
 <p>Resurrection Survival {{play.life.chance}}% · Revivals {{s.training.revived}} / {{play.life.limit}} · Permanent CON loss {{s.training.conLoss}}</p>
@@ -368,7 +377,7 @@
 
 {{#each actions}}<button type="button" data-cmd="search" data-arg="{{@index}}">{{label}} · {{trait}} in 6</button>{{/each}}
 <h2>Active effects</h2>
-{{#each effects}}<div class="row">{{name}}{{#if owned}}<button type="button" data-cmd="effect" data-arg="{{id}}">Edit</button><button type="button" data-cmd="toggle" data-arg="{{id}}">{{#if disabled}}Enable{{else}}Disable{{/if}}</button>{{else}} · Item{{/if}}</div>{{/each}}
+{{#each effects}}<div class="row">{{name}}{{#if bleeding}}<button type="button" data-cmd="stopBlood" data-arg="{{id}}">Stop bleeding</button>{{/if}}{{#if injury}}<button type="button" data-cmd="healInjury" data-arg="{{id}}">Heal injury</button>{{/if}}{{#if owned}}<button type="button" data-cmd="effect" data-arg="{{id}}">Edit</button><button type="button" data-cmd="toggle" data-arg="{{id}}">{{#if disabled}}Enable{{else}}Disable{{/if}}</button>{{else}} · Item{{/if}}</div>{{/each}}
 <button type="button" data-cmd="new">+ Add effect</button></section>
 <section data-page="Inventory" class="inventory">
 <h2>Inventory · {{load.gp}} gp carried value</h2>

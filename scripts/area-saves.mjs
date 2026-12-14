@@ -15,7 +15,7 @@ export async function publishSaves(a,name,rows){
 }
 function label(row){
  const cost=row.damage==null?"": " | "+row.damage+" full / "+(row.half?Math.floor(row.damage/2):0)+" saved";
- if(row.state==="pending")return row.name+" | "+row.category+" "+row.target+"+ | modifier "+(row.bonus>=0?"+":"")+row.bonus+cost;
+ if(row.state==="pending")return row.name+" | "+row.category+" "+row.target+"+ | modifier "+(row.bonus>=0?"+":"")+row.bonus+cost+(row.risk?" | On failure: "+row.risk:"");
  if(row.state!=="done")return row.name+" | "+row.state;
  return row.name+" | "+row.natural+" ("+row.total+") "+(row.ok?"Saved":"Failed")+(row.amount==null?"":" | "+row.amount+" dmg");
 }

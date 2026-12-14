@@ -1,3 +1,5 @@
+import {caption,preview} from "./injuries.mjs";
+import {relocate} from "./load.mjs";
 import {publishSaves,registerSaves} from "./area-saves.mjs";
 import {areaTargets,compileRule,configureRule,ruleFor,stunDice} from "./automation.mjs";
 import {sequence} from "./monster.mjs";
@@ -5,7 +7,8 @@ import {findMember,unable,movement,plan} from "./tactics.mjs";
 import {conditions,conditionRows,visual,matches,immobile,afraid,immune,afflict,validateCondition} from "./conditions.mjs";
 import {classLevel} from "./core.mjs";
 import {intelligence,wisdom,defense,dexterity,regenerate,score as stat} from "./abilities.mjs";
-import {revivals,lifeView,lifeAction,planRevival,revive} from "./revival.mjs";
+import {checkAid,firstAid,aidAction,bleedRound,isDead,reconcileHP} from "./dying.mjs";
+import {markDeath,revivals,lifeView,lifeAction,planRevival,revive} from "./revival.mjs";
 import {castDefense,defenseView,shielded,magicImpact,imageTarget} from "./defenses.mjs";
 import {prepare,route,interrupt,register} from "./declarations.mjs";
 import {tracked} from "./history.mjs";
@@ -56,7 +59,21 @@ async function remove(b,id){
 export function blocked(a){
  return unable(findMember(a))||a.system.training.bedDays>0||immobile(a)||afraid(a);
 }
+export function registerBleeding(){
+ Hooks.on("updateCombat",(combat,change,options)=>bleedRound(combat,change,options,grant,markDeath).then(()=>tickInjuries(combat,change,options)).catch(e=>ui.notifications.warn(e.message)));
+}
+export function setSheetHP(a,value){
+ requireThat(Number.isSafeInteger(value),"Enter whole HP.");
+ return tracked(a,[],"Edit HP",async()=>{
+  const old=a.system.resources.hitPoints.value;
+  requireThat(!isDead(a)||value<=0,"Use revival for a dead character.");
+  await a.update({"system.resources.hitPoints.value":value});
+  await reconcileHP(a,old,grant,markDeath);
+  if(value<old){await interrupt(a);await remove(a,"sleep")}
+ });
+}
 async function adjust(a,b,amount){
+ if(amount>0&&isDead(b))return say(a,b.name+" - cannot heal the dead");
  const hp=b.system.resources.hitPoints;
  requireThat(hp.max>0,"Set maximum HP on "+b.name);
  const aid=active(b,"Aid");
@@ -67,7 +84,9 @@ async function adjust(a,b,amount){
   amount+=absorbed;
  }
  const delta=amount>0?Math.max(0,Math.min(hp.max-hp.value,amount)):amount;
- await b.update({"system.resources.hitPoints.value":hp.value+delta});
+ const previous=hp.value;
+ await b.update({"system.resources.hitPoints.value":previous+delta});
+ if(delta)await reconcileHP(b,previous,grant,markDeath);
  if(delta<0||absorbed){await interrupt(b);await remove(b,"sleep")}
  await say(a,b.name+" · HP "+(delta>=0?"+":"")+delta);
 }
@@ -118,6 +137,7 @@ export function conditionAction(a,opts){
  return tracked(a,[],conditions[opts.key]?.[0]??"Condition",()=>afflict(a,opts,{saving:save,grant,say,dice,adjust}));
 }
 export async function actionLocal(a,cmd,arg,root,saving){
+ if(["aid","bleed"].includes(cmd))return aidAction(a,cmd,grant,markDeath);
  if(["markDeath","bedDay"].includes(cmd))return lifeAction(a,cmd,grant);
  const data=playView(a),t=a.system.training;
  const get=k=>root.querySelector('[data-play="'+k+'"]')?.value;
@@ -201,6 +221,7 @@ const running=new Set();
 let lookup,save,saveStats;
 export function connect(getPrepared,saving,stats){lookup=getPrepared;save=saving;saveStats=stats}
 function identify(a,x){
+ if(x.name==="First Aid"&&!x.id&&!x.innate)return {name:x.name};
  if(x.name==="Other"&&!x.id&&!x.innate)return {name:"Other"};
  if(x.name==="Attack"&&!x.id&&!x.innate)return {name:"Attack"};
  if(x.name==="Turn undead"&&!x.id){
@@ -234,6 +255,7 @@ export async function dispatch(a,x,area=false){
  const personal=self.includes(action.name)||x.innate&&["Enlarge","Invisibility","Blur","Change Self","Levitate"].includes(action.name);
  const tokens=personal||x.retreat?[]:targets;
  const scene=canvas.scene;
+ if(action.name==="First Aid")checkAid(a,tokens);
  if(tokens.some(t=>!t.actor))throw Error("Select tokens with actors.");
  if(!personal&&fixed.has(action.name)&&!tokens.length)throw Error("Select a target first.");
  if(!personal&&!multi.includes(action.name)&&fixed.has(action.name)&&tokens.length>1)throw Error("Select exactly one target.");
@@ -260,7 +282,7 @@ Hooks.on("createChatMessage",async (msg,options,userId)=>{
   const {name,turn}=identify(a,x);
   if(x.id&&x.innate)throw Error("Invalid spell source.");
   if(self.includes(name)&&targets.length)throw Error("This spell targets its caster.");
-  if(name==="Other"||name==="Attack"||x.id&&(fixed.has(name)||ruleFor(x.id))&&!["Know Alignment","Detect Magic"].includes(name)){
+  if(name==="First Aid"||name==="Other"||name==="Attack"||x.id&&(fixed.has(name)||ruleFor(x.id))&&!["Know Alignment","Detect Magic"].includes(name)){
    return await route(a,x,targets.map(t=>t.object??t),name,msg.author.id,resolve);
   }
   const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Resolve action"},content:"<p>"+esc(a.name+" · "+name+(name==="Cure Blindness or Deafness"?" · "+x.condition:"")+(turn?" · "+turn.name:""))+"</p><p>"+esc(targets.map(t=>t.name).join(", ")||a.name)+"</p><p>Apply this action and spend its use?</p>",rejectClose:false});
@@ -275,6 +297,8 @@ export async function resolve(a,x,tokens,author=game.user.id){
  try{
  const action=identify(a,x),{name,rank,cost}=action,t=a.system.training;
  requireThat(!blocked(a),"Unable to act.");
+ if(name!=="Other")requireThat(!a.effects.some(e=>e.active&&injuryFlag(e)?.noAttack),"Critical injury prevents combat actions.");
+ if(name==="First Aid")return await firstAid(a,tokens,grant);
  if(name==="Attack"&&x.pursuit)requireThat(game.users.get(author)?.isGM,"GM only.");
  if(name==="Attack"&&x.routine){
    requireThat(game.user.isGM&&game.user.id===author&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid,"GM: target one opponent.");
@@ -285,15 +309,16 @@ export async function resolve(a,x,tokens,author=game.user.id){
    requireThat(limit>0,"No attacks available this round.");
    for(let i=0;i<limit;i++){
     const row=strikes[i%strikes.length];
-    const hit={name:"Attack",weapon:"Melee",ac:10,bonus:row.bonus,mode:"",damageRoll:row.damage};
-    const landed=await attack(a,hit,tokens,{...schedule,maximum:limit,used:i},adjust,row.name);
-    if(landed&&row.effect&&tokens[0].actor.system.resources.hitPoints.value>0)
+    const hit={name:"Attack",weapon:"Melee",ac:10,bonus:row.bonus,mode:"",damageRoll:row.damage,criticalKind:row.criticalKind,criticalSize:row.criticalSize};
+    await attack(a,hit,tokens,{...schedule,maximum:limit,used:i},adjust,row.name,injurySave,async()=>{
+    if(row.effect&&tokens[0].actor.system.resources.hitPoints.value>0)
      await afflict(tokens[0].actor,{key:row.effect,rounds:row.rounds,mode:"auto",source:"natural",bonus:row.saveMod,fail:"0",success:"0"},{saving:save,grant,say,dice,adjust});
+    });
    }
    if(schedule.combat&&schedule.maximum>limit)await a.update({"system.training.strikes":schedule.maximum});
    return;
   }
-  if(name==="Attack")return await attack(a,x,tokens,playView(a,x.projectile),adjust);
+  if(name==="Attack")return await attack(a,x,tokens,playView(a,x.projectile),adjust,"",injurySave);
  const others=[...new Map(tokens.map(token=>[token.actor.uuid,token.actor])).values()];
  const targets=others.length?others:[a];
  const b=targets[0],h=b.system.resources.hitPoints;
@@ -339,6 +364,7 @@ export async function resolve(a,x,tokens,author=game.user.id){
   const key=custom.category==="poison"?"paralyzation":custom.category;
   requireThat(targets.every(v=>v.system.combat.saves[key]>0),"Set each target's "+custom.category+" save first.");
  }
+ if(Object.hasOwn(cures,name)||name==="Lay on Hands"||custom?.mode==="heal")requireThat(!targets.some(isDead),"Use revival for a dead target.");
  if(Object.hasOwn(cures,name)||areaRule||name==="Magic Missile"||["damage","heal"].includes(custom?.mode))
   requireThat(targets.every(v=>v.system.resources.hitPoints.max>0),"Set maximum HP on all targets.");
  if(name==="Glitterdust"||name==="Hold Monster"||name==="Fear"||name==="Charm Person"||name==="Charm Monster"||name==="Charm Person or Mammal"||name==="Hold Person"||name==="Blindness"||name==="Suggestion"||name==="Slow"||name==="Deafness"||(areaRule&&!areaRule.noSave))
@@ -468,8 +494,105 @@ async function effect(a,b,action,x,custom,area,missiles,requests){
  }:save;
  return finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,guard,ask,false);
 }
+async function injurySave(a,b,r){
+ const name=caption(r)+" - "+r.weapon+" ("+r.damage+" damage)";
+ if(b.system.monster?.ignoreInjury)return say(b,name+" - "+b.name+" ignores injuries.");
+ if(b.system.monster?.bloodless||b.system.training.creature==="Undead")r.bleed=0;
+ const risk=preview(r);
+ if(isDead(b)||!risk)return say(b,name+" - "+b.name+(isDead(b)?" already dead.":" - No additional injury."));
+ const key="paralyzation";
+ if(!(b.system.combat.saves[key]>0))return say(b,name+" - GM: roll save vs death manually. On failure: "+risk);
+ if(b.hasPlayerOwner&&saveStats&&game.user.isGM){
+  const {target,bonus}=saveStats(b,key,0);
+  return publishSaves(a,name,[{state:"pending",uuid:b.uuid,name:b.name,category:"Death",target,bonus,injury:r,risk}]);
+ }
+ await injuryResult(a,b,name,r,await save(b,key));
+}
+const injuryFlag=e=>e.getFlag(ns,"injury");
+async function injuryResult(a,b,name,r,ok){
+ if(r===true)return say(b,name+(ok?" - Save passed.":" - GM: resolve legacy injury."));
+ const applied=[],gm=[...r.gm];
+ const post=(title,body)=>ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:b}),
+  content:"<article><strong>"+esc(b.name+" - "+title)+"</strong><p>"+esc(name)+"</p><p>"+esc(body)+"</p>"+
+   (gm.length&&!ok?"<p><b>GM</b> "+esc(gm.join(" / "))+"</p>":"")+"</article>"});
+ if(ok)return post("Save passed","No injury. Critical damage stands.");
+ if(isDead(b))return say(b,name+" - Already dead.");
+ if(r.dead){
+  await markDeath(b,grant);
+  return post("Save failed",r.details.concat("Dead").join(" / "));
+ }
+ if(r.zero||r.quarter){
+  const hp=b.system.resources.hitPoints,previous=hp.value,cap=r.zero?0:Math.floor(hp.max/4);
+  if(hp.value>cap){
+   await b.update({"system.resources.hitPoints.value":cap});
+   await reconcileHP(b,previous,grant,markDeath);
+  }
+  applied.push(b.system.resources.hitPoints.value+" HP");
+ }
+ if(r.fall){
+  if(!b.statuses?.has("prone"))await b.toggleStatusEffect("prone",{active:true});
+  applied.push("Prone");
+ }
+ if(r.drop){
+  const item=worn(b,"weapon");
+  if(item){await relocate(b,item.id,"ground");applied.push("Dropped "+item.name)}
+  else gm.push("Check held items");
+ }
+ if(r.triple)gm.push("Apply one extra set of damage dice for an unarmored target");
+ const duration=async(kind,rounds,changes=[])=>{
+  if(immune(b,kind)){applied.push("Immune to "+kind);return}
+  if(active(b,kind)){gm.push("Compare existing "+kind+" with "+(rounds||"indefinite")+" rounds");return}
+  const label=kind+(rounds?" ("+rounds+" rounds)":"");
+  await grant(a,b,kind,r.place+" - "+label,changes,rounds);
+  applied.push(label);
+ };
+ if(r.stun)await duration("stunned",r.stun===1?1:await dice(b,"1d"+r.stun,"Critical stun"));
+ if(r.blind)await duration("blind",await dice(b,"2d4","Critical blindness"),[override("token.sight.enabled",false),add("training.attack",-4)]);
+ if(r.out)await duration("unconscious",await dice(b,r.out[0],"Unconscious duration")*r.out[1]);
+ if(r.paralyzed)await duration("paralyzed",0);
+ const changes=[];
+ if(r.penalty)changes.push(add("training.attack",r.penalty));
+ if(r.move!=null)changes.push(add("resources.movement",r.move,"multiply"));
+ const bleed=r.bleed;
+ const label=preview({...r,gm:[],bleed,fall:false,drop:false,zero:false,quarter:false,blind:false,paralyzed:false,stun:0,out:null,triple:false});
+ if(label){
+  const injury={bleed,internal:!!r.internal,noAttack:!!r.noAttack,count:0,combatId:game.combat?.id??"",lastRound:game.combat?.round??0};
+  await grant(a,b,"injury-"+foundry.utils.randomID(),r.place+" - "+label,changes,0,"icons/svg/blood.svg",[],{injury});
+  applied.unshift(label);
+ }
+ return post("Save failed",applied.join(" / ")||"Check equipment");
+}
+async function tickInjuries(combat,change,options){
+ const round=change.round;
+ if(game.user!==game.users.activeGM||!combat.started||!Number.isInteger(round)||round<2||options?.direction===-1)return;
+ const due=e=>{const f=e.active&&injuryFlag(e);return f?.bleed&&(f.combatId!==combat.id||round>f.lastRound)};
+ const actors=new Set(combat.combatants.map(c=>c.actor).filter(Boolean));
+ for(const b of actors){
+  if(!b.effects.some(due))continue;
+  await tracked(b,[],"Critical bleeding round "+round,async()=>{
+   if(game.user!==game.users.activeGM||!combat.started)return;
+   for(const e of b.effects.filter(due)){
+    const hp=b.system.resources.hitPoints;
+    if(isDead(b)||hp.value<=0)break;
+    const f={...injuryFlag(e),combatId:combat.id,lastRound:round};
+    f.count++;
+    const tick=f.bleed!==1||f.count%10===0;
+    if(tick){
+     const loss=f.bleed===3?Math.floor(hp.max/10)*await dice(b,"1d6","Severe bleeding"):await dice(b,"1d2","Critical bleeding");
+     if(loss)await adjust(b,b,-loss);
+     if(f.bleed===1&&b.system.resources.hitPoints.value>0&&b.system.combat.saves.paralyzation>0&&await save(b,"paralyzation")){
+      f.bleed=0;
+      await say(b,b.name+" - Minor bleeding stopped");
+     }
+    }
+    await e.setFlag(ns,"injury",f);
+   }
+  });
+ }
+}
 export function registerPlayerSaves(){registerSaves(applyPlayerSave)}
 export async function applyPlayerSave(a,b,name,row,ok){
+ if(row.injury){await injuryResult(a,b,name,row.injury,ok);return}
  if(row.conditionRequest){
   await afflict(b,row.conditionRequest,{saving:async()=>ok,grant,say,dice,adjust});
   return;

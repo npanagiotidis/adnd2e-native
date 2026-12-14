@@ -13,8 +13,9 @@ function snapshot(a){
   return [e.id,raw];
  }));
  const ammo=new Map(a.items.filter(i=>i.type==="equipment"&&i.system.ammo).map(i=>[i.id,[i.system.quantity,i.system.equipped]]));
+ const weapons=new Map(a.items.filter(i=>i.type==="weapon").map(i=>[i.id,[i.system.equipped,!!i.system.ground,i.system.bag??""]]));
  const plans=new Map((game.combat?.combatants?.filter(c=>c.actor?.uuid===a.uuid)??[]).map(c=>[c.id,c.getFlag(ns,"plan")??null]));
- return {values,effects,ammo,plans};
+ return {values,effects,ammo,weapons,plans};
 }
 function diff(actor,before){
  const after=snapshot(actor);
@@ -23,9 +24,10 @@ function diff(actor,before){
  const effects=[...ids].filter(k=>!equal(before.effects.get(k),after.effects.get(k)))
   .map(k=>[k,before.effects.get(k)??null,after.effects.get(k)??null]);
  const ammo=[...before.ammo].filter(([id,v])=>after.ammo.has(id)&&!equal(v,after.ammo.get(id))).map(([id,v])=>[id,v,after.ammo.get(id)]);
+ const weapons=[...before.weapons].filter(([id,v])=>after.weapons.has(id)&&!equal(v,after.weapons.get(id))).map(([id,v])=>[id,v,after.weapons.get(id)]);
  const declarations=[...before.plans].filter(([id,v])=>after.plans.has(id)&&v!==after.plans.get(id))
   .map(([id,v])=>[id,v,after.plans.get(id),game.combat.id,game.combat.getFlag(ns,"roundState")?.key]);
- return edits.length||effects.length||ammo.length||declarations.length?{uuid:actor.uuid,edits,effects,ammo,declarations}:null;
+ return edits.length||effects.length||ammo.length||weapons.length||declarations.length?{uuid:actor.uuid,edits,effects,ammo,weapons,declarations}:null;
 }
 // Only one tracked operation runs at a time in the GM queue.
 let links;
@@ -57,6 +59,7 @@ async function restore(msg){
   if(!actor||actor.documentName!=="Actor")throw Error("Actor no longer available.");
   const now=snapshot(actor);
   const conflict=(change.declarations??[]).some(([id,,end,b,key])=>game.combat?.id!==b||game.combat.getFlag(ns,"roundState")?.key!==key||now.plans.get(id)!==end)
+    ||(change.weapons??[]).some(([id,old,end])=>!equal(now.weapons.get(id),end)||old[0]&&[...now.weapons].some(([k,v])=>k!==id&&v[0]))
     ||(change.ammo??[]).some(([id,old,end])=>!equal(now.ammo.get(id),end)||old[1]&&[...now.ammo].some(([k,v])=>k!==id&&v[1]))
     ||change.edits.some(([k,,end])=>!fields.includes(k)||!equal(now.values[k],end))
     ||change.effects.some(([id,,end])=>!equal(now.effects.get(id)??null,end));
@@ -72,7 +75,8 @@ async function restore(msg){
    await card.update({[path+"cancelled"]:true});
   }else await card.update({[path+"rows"]:data.rows.map((v,j)=>j===i?{...v,state:"Undone"}:v)});
  }
- for(const {actor,edits,effects,ammo=[],declarations=[]} of plans){
+ for(const {actor,edits,effects,ammo=[],weapons=[],declarations=[]} of plans){
+  for(const [id,[equipped,ground,bag]] of weapons)await actor.items.get(id).update({"system.equipped":equipped,"system.ground":ground,"system.bag":bag});
   for(const [id,[quantity,equipped]] of ammo)await actor.items.get(id).update({"system.quantity":quantity,"system.equipped":equipped});
   const remove=effects.filter(([,old,end])=>end&&!old).map(([id])=>id);
   const add=effects.filter(([,old,end])=>old&&!end).map(([,old])=>old);

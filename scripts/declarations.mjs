@@ -1,3 +1,4 @@
+import {checkAid} from "./dying.mjs";
 import {ruleFor} from "./automation.mjs";
 import {naturalSpeed,sequence} from "./monster.mjs";
 import {immobile,afraid} from "./conditions.mjs";
@@ -19,6 +20,11 @@ function member(a,b=game.combat){
 import {plan,stance,unable,movement,initiatives,manage,rollSurprise} from "./tactics.mjs";
 export {plan};
 export async function prepare(a,x,name){
+ if(name==="First Aid"&&game.combat?.started){
+  const c=member(a);
+  check(c&&state(game.combat)?.open,"Declare First Aid during the declaration phase with a combatant.");
+  return {name,declare:state(game.combat).key,time:0};
+ }
  if(!(x.id||name==="Attack"||name==="Other")||!member(a))return x;
  const s=state(game.combat);
  check(game.users.activeGM,"An active GM is required.");
@@ -38,6 +44,12 @@ export async function prepare(a,x,name){
 }
 export function route(a,x,tokens,name,author,resolve){
  const c=member(a),b=c?.parent,s=state(b);
+ if(name==="First Aid"){
+  checkAid(a,tokens);
+  check(!a.system.training.bedDays&&!immobile(a)&&!afraid(a),"Unable to give First Aid.");
+  check(!game.combat?.started||(c&&s.open&&x.declare===s.key),"Declare First Aid before turns.");
+  x={name,declare:x.declare,time:0};
+ }
  check(!unable(c),"Cannot act while surprised or retreating.");
  if(x.routine){
   check(name==="Attack"&&game.user.isGM&&game.user.id===author&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid&&!x.extra&&!x.charge&&!x.brace&&!x.pursuit,"GM: select one other token for the full attack.");
@@ -47,7 +59,7 @@ export function route(a,x,tokens,name,author,resolve){
  if(x.charge||x.brace)check(name==="Attack"&&c&&s.open&&tokens.length===1&&!x.extra&&!a.system.training.bedDays,"Declare against one target before turns.");
  if(x.retreat)check(name==="Other"&&c&&s.open&&["Flee","Withdraw"].includes(x.retreat)&&!a.system.training.bedDays&&movement(a,x.retreat)>0,"Declare a valid retreat during declarations.");
  if(x.declare||x.turnKey)check(c&&(x.declare||x.turnKey)===s.key,"Round changed. Choose the action again.");
- if(c&&(x.id||name==="Attack"||name==="Other")){
+ if(c&&(x.id||name==="First Aid"||name==="Attack"||name==="Other")){
   check(gm(),"Use the active GM for combat.");
   check(!immobile(a)&&(!afraid(a)||name==="Other"),"Check active conditions.");
   if(s.open)return queue(async()=>{
@@ -55,6 +67,7 @@ export function route(a,x,tokens,name,author,resolve){
    check(!unable(c),"Unable to act.");
    check(!plan(c),"Already declared. Ask the GM to clear it first.");
    check(tokens.every(t=>(t.document??t).parent?.id===(b.scene??canvas.scene)?.id),"Target in another scene.");
+   if(name==="First Aid")checkAid(a,tokens);
    const attack=name==="Attack",other=name==="Other";
    check(!attack||tokens.length<=1,"Select at most one target.");
    check(!other||typeof x.label==="string"&&x.label.trim()&&x.label.length<=60,"Enter an action.");
@@ -72,7 +85,7 @@ export function route(a,x,tokens,name,author,resolve){
    const mod=speed+Number(a.system.combat.initiativeModifier);
    check(Number.isInteger(mod),"Invalid initiative modifier.");
    const roll=await new Roll("1d10 + ("+mod+")").evaluate();
-   const label=x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?"Charge MV "+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
+   const label=name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?"Charge MV "+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
    const data={key:s.key,round:b.round,status:"pending",x,author,label,gear:x.routine?JSON.stringify(sequence(a)):attack?gear(a):null,
     targets:tokens.map(t=>[t.id,t.actor.uuid]),speed,mod,total:roll.total};
    await c.update({initiative:roll.total,[path]:JSON.stringify(data)},{turnEvents:false});

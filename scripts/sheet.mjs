@@ -1,3 +1,4 @@
+import {bodies} from "./injuries.mjs";
 import {manageConditions} from "./condition-panel.mjs";
 import {monsterView,editMonster} from "./monster.mjs";
 import {water} from "./loot.mjs";
@@ -9,7 +10,7 @@ import {rules,containers,inventoryRows,relocate} from "./load.mjs";
 const catalog=[...equipment,...containers,dayRations,water];
 import {equip,worn,equipmentAC,weaponDamage} from "./items.mjs";
 import {conditionRows,conditions} from "./conditions.mjs";
-import {conditionAction,connect,dispatch,actionLocal,playView,blocked} from "./play.mjs";
+import {setSheetHP,conditionAction,connect,dispatch,actionLocal,playView,blocked} from "./play.mjs";
 import {family,sightRange,innateMR} from "./core.mjs";
 import {visionEffect,rollLineage,features,activate} from "./traits.mjs";
 import {magicView,spellAction,preparedSpell} from "./magic.mjs";
@@ -140,6 +141,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
   const r=a.items.get(id.raceItemId);
   const select=(name,issue="")=>({name,issue,selected:id.race===name||id.className===name||id.alignment===name});
   return {...ctx,s,base,career:career(a),advance:advancement(a),shield:worn(a,"shield")?.name,ammo:worn(a,"ammo")?.name,
+   bodies:bodies.map(name=>({name,selected:name===s.training.criticalBody})),
    sizes:["T","S","M","L","H","G"].map(name=>({name,selected:name===s.training.size})),
    load:rules(a),npc:a.type==="npc",catalog:catalog.map(({name,type,system:v},index)=>({index,label:name+(v.quantity?" × "+v.quantity:"")+" · "+v.price*(v.quantity??1)/100+" gp"+(v.damageRoll?" · "+v.damageRoll+" / "+v.damageLarge:type==="armor"?" · "+(v.shield?"shield +":"AC ")+v.armorValue:"")})).sort((a,b)=>a.label.localeCompare(b.label)),
    prof:proficiencyView(a),ab:abilityView(a),wornAC:equipmentAC(a),weapon:worn(a,"weapon")?.name,armor:worn(a,"armor")?.name,feat:features(a),play:playView(a),summoned:s.training.summoned==="Yes",magic:magicView(a),bookOpen:this.bookOpen,person:a.name,portrait:a.img,editable:this.isEditable,
@@ -150,8 +152,8 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    stats:stats.map(key=>({key,label:key.slice(0,3).toUpperCase(),...base.abilities[key],total:score(a,key)})),
    saves:saves.map((key,i)=>({key,label:saveNames[i],value:base.combat.saves[key],total:s.combat.saves[key],bonus:saveBonus(a,key)})),
    actions:r?.system.actions,traits:r?.system.rules,elf:r?.name==="Elf",
-   ailments:conditionRows(a),conditionOptions:Object.entries(conditions).map(([key,[label]])=>({key,label})),
-   effects:Array.from(a.allApplicableEffects(),e=>({name:e.name,id:e.id,owned:e.parent===a,disabled:e.disabled})),
+   prone:a.statuses.has("prone"),ailments:conditionRows(a),conditionOptions:Object.entries(conditions).map(([key,[label]])=>({key,label})),
+   effects:Array.from(a.allApplicableEffects(),e=>({name:e.name,id:e.id,injury:game.user.isGM&&!!e.getFlag('adnd2e-native','injury'),bleeding:game.user.isGM&&!!e.getFlag('adnd2e-native','injury')?.bleed,owned:e.parent===a&&e.getFlag("adnd2e-native","kind")!=="wounded",disabled:e.disabled})),
    gear:inventoryRows(a),
    notes:base.details.notes??""};
  }
@@ -185,6 +187,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    try{
     if(key.startsWith("monster.")&&!game.user.isGM)throw Error("GM only.");
     if(!el.checkValidity()||Number.isNaN(val)||key.startsWith("resources.coins.")&&!Number.isSafeInteger(val))throw Error("Check field value.");
+    if(key==="resources.hitPoints.value"&&this.document.type==="character")return await setSheetHP(this.document,val);
     if(["identity.level","identity.experience"].includes(key)&&!game.user.isGM)throw Error("GM only.");
     if(["identity.level","identity.experience"].includes(key)&&career(this.document).split)throw Error("Use the class rows in Character.");
     if(key==="identity.experience"){
@@ -274,8 +277,13 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
     }
     if(cmd==="equip")return await equip(a,arg);
     if(cmd==="weaponDamage"&&!blocked(a))return await weaponDamage(a,root.querySelector('[data-input="mode"]').value,null,false,{projectile:!!root.querySelector("[data-projectile]")?.checked,target:[...game.user.targets][0]?.actor});
-    if(cmd==="local"&&blocked(a)&&!["week","encounter","revert","damage","bedDay","markDeath","regenerate","poison"].includes(arg))return warn("Check recovery in Combat and active conditions.");
+    if(cmd==="local"&&blocked(a)&&!["week","encounter","revert","damage","aid","bleed","bedDay","markDeath","regenerate","poison"].includes(arg))return warn("Check recovery in Combat and active conditions.");
     if(cmd==="local")return await actionLocal(a,arg,btn.dataset.option,root,saving);
+    if(cmd==="stand"){
+     if(blocked(a))throw Error("Unable to stand.");
+     return await a.toggleStatusEffect("prone",{active:false});
+    }
+    if(cmd==="firstAid")return await dispatch(a,{name:"First Aid"});
     if(cmd==="retreat")return await dispatch(a,{name:"Other",retreat:arg});
     if(cmd==="classAction")return await dispatch(a,{name:arg});
     if(cmd==="use")return await dispatch(a,arg==="hands"?{name:"Lay on Hands"}:{name:arg.slice(6),innate:true});
@@ -307,6 +315,12 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
       weapon:value("weapon"),kind:value("kind"),damageRoll:value("damageRoll")||"",extra:!!root.querySelector("[data-extra]")?.checked});
     }
     if(cmd==="item")a.items.get(arg)?.sheet.render(true);
+    if(game.user.isGM&&["healInjury","stopBlood"].includes(cmd))return await tracked(a,[],"Treat injury",async()=>{
+     const effect=a.effects.get(arg),injury=effect?.getFlag("adnd2e-native","injury");
+     if(!injury)return;
+     if(cmd==="healInjury")return effect.delete();
+     await effect.update({name:effect.name+" (bleeding stopped)","flags.adnd2e-native.injury.bleed":0});
+    });
     if(cmd==="effect")a.effects.get(arg)?.sheet.render(true);
     if(cmd==="toggle"){const effect=a.effects.get(arg);await effect.update({disabled:!effect.disabled})}
     if(cmd==="new"){const [effect]=await a.createEmbeddedDocuments("ActiveEffect",[{name:"New effect",transfer:false}]);effect.sheet.render(true)}

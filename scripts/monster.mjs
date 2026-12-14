@@ -17,13 +17,15 @@ export function xpValue(hd,bonus=0,adjust=0){
  return [7,15,35,65,120,175,270,420,650,975][Math.ceil(tier)+(Number.isInteger(tier)&&bonus>0?1:0)];
 }
 export const naturalSpeed=a=>({T:0,S:3,M:3,L:6,H:9,G:12})[a.system.training.size]??3;
-export const profiles=a=>(a.system.monster?.attacks??[]).map(({name,count,damage,bonus,effect="",rounds=1,saveMod=0})=>({name,count,damage,bonus,effect,rounds,saveMod}));
+const types=["B","P","S"],sizes=["T","S","M","L","H","G"];
+export const profiles=a=>(a.system.monster?.attacks??[]).map(({name,count,damage,bonus,effect="",rounds=1,saveMod=0,criticalKind="",criticalSize=""})=>({criticalKind,criticalSize,name,count,damage,bonus,effect,rounds,saveMod}));
 export function sequence(a){
  check(isMonster(a)&&!a.system.training.transformed,"Select an NPC in its normal form.");
  const rows=profiles(a);
  check(rows.length&&rows.length<=12,"Add a natural attack first.");
  const strikes=[];
  for(const r of rows){
+  check((!r.criticalKind||types.includes(r.criticalKind))&&(!r.criticalSize||sizes.includes(r.criticalSize)),"Invalid critical profile.");
   check((!r.effect||Object.hasOwn(conditions,r.effect))&&Number.isInteger(r.rounds)&&r.rounds>=0&&r.rounds<=9999&&Number.isInteger(r.saveMod)&&Math.abs(r.saveMod)<=99,"Check effect, rounds and save adjustment.");
   check(typeof r.name==="string"&&r.name.trim()&&r.name.length<=48&&Number.isInteger(r.count)&&r.count>0&&r.count<=12&&Number.isInteger(r.bonus)&&Math.abs(r.bonus)<=50&&/^[1-9]\d?d[1-9]\d?([+-]\d{1,2})?$/.test(r.damage),"Check name, count, hit bonus and damage (e.g. 1d6+2).");
   for(let i=0;i<r.count;i++)strikes.push(r);
@@ -35,7 +37,7 @@ export function monsterView(a){
  if(!isMonster(a))return null;
  const t=a.system.training,m=a.system.monster;
  const xp=xpValue(t.hd,t.hdBonus,m.xpAdjustment);
- const rows=profiles(a).map(r=>({...r,choices:Object.entries(conditions).map(([k,[label]])=>({k,label,selected:r.effect===k}))}));
+ const rows=profiles(a).map(r=>({...r,types:types.map(k=>({k,selected:k===r.criticalKind})),sizes:sizes.map(k=>({k,selected:k===r.criticalSize})),choices:Object.entries(conditions).map(([k,[label]])=>({k,label,selected:r.effect===k}))}));
  const immunities=Object.entries(conditions).map(([k,[label]])=>({k,label,on:!!m.immunities?.[k]}));
  return {immunities,formula:hitDice(t.hd,t.hdBonus),xp,award:m.overrideXP?m.xp:xp,speed:naturalSpeed(a),rows,count:rows.reduce((n,r)=>n+r.count,0)};
 }
@@ -72,7 +74,7 @@ export async function editMonster(a,cmd,index,field,value){
   check(Number.isInteger(index)&&rows[index],"Reopen this NPC.");
   if(cmd==="remove")rows.splice(index,1);
   else{
-   check(["name","count","damage","bonus","effect","rounds","saveMod"].includes(field),"Invalid field.");
+   check(["name","count","damage","bonus","criticalKind","criticalSize","effect","rounds","saveMod"].includes(field),"Invalid field.");
    rows[index][field]=typeof value==="string"?value.trim():value;
   }
  }

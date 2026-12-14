@@ -187,3 +187,7 @@
 .native-condition-panel .members label {justify-content:flex-start;padding:5px;border-bottom:1px solid #977b553d}
 .native-condition-panel small {line-height:1.35;opacity:.86}
 .ledger .ailment div {flex:1}
+.ledger .wound-state {display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-left:4px solid #ed996b;background:#621f28;color:#fff4dc;padding:10px;margin:6px 0}
+.ledger .wound-state.stable {background:#214943;border-color:#accb9c}
+.ledger .wound-state span {flex:1;min-width:170px}
+.ledger .wound-state button {width:auto}

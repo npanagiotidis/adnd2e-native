@@ -12,10 +12,11 @@ export const conditions={
  unconscious:["Unconscious","unconscious","unconscious","spell","Cannot act · no DEX defense"]
 };
 export function matches(e,key){
- return e.active&&(e.getFlag(ns,"kind")===key||e.statuses.has(key)||!!conditions[key]&&e.statuses.has(conditions[key][1]));
+ return e.active&&e.getFlag(ns,"kind")!=="wounded"&&(e.getFlag(ns,"kind")===key||e.statuses.has(key)||!!conditions[key]&&e.statuses.has(conditions[key][1]));
 }
 export function immobile(a){
- return a.effects.some(e=>["sleep","asleep","unconscious","paralyzed","stunned","petrified","dead","shockDeath"].some(k=>matches(e,k)));
+ const hp=a.system.resources?.hitPoints;
+ return (a.type==="character"&&hp?.max>0&&hp.value<=0)||a.effects.some(e=>["sleep","asleep","unconscious","paralyzed","stunned","petrified","dead","shockDeath"].some(k=>matches(e,k)));
 }
 export function afraid(a){return a.effects.some(e=>matches(e,"frightened"))}
 export function immune(a,key,source){
