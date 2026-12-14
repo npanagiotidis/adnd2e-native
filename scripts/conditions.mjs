@@ -19,6 +19,7 @@ export function immobile(a){
 }
 export function afraid(a){return a.effects.some(e=>matches(e,"frightened"))}
 export function immune(a,key,source){
+ if(a.type==="npc"&&a.system.monster?.immunities?.[key]===true)return true;
  const race=a.system.identity.race;
  return key==="poisoned"&&(race==="Duergar"&&["magical","alchemical"].includes(source)||source==="natural"&&a.system.identity.className.split("/").includes("Druid")&&classLevel(a,"Druid")>=16)
   ||key==="paralyzed"&&race==="Duergar"||key==="frightened"&&race==="Kender";
@@ -29,24 +30,29 @@ export function visual(key){
  return {img:"icons/svg/"+row[2]+".svg",statuses:[row[1]],showIcon:globalThis.CONST?.ACTIVE_EFFECT_SHOW_ICON?.ALWAYS??2};
 }
 export function conditionRows(a){
- return a.effects.filter(e=>e.active).flatMap(e=>{
+ return a.effects.filter(e=>e.active&&!e.duration?.expired).flatMap(e=>{
   const key=Object.keys(conditions).find(k=>matches(e,k));
   if(!key)return [];
   const [label,,,,hint]=conditions[key],d=e.duration;
   const n=d?.remaining??d?.value;
-  return [{id:e.id,label,hint,img:visual(key).img,source:e.name,time:Number.isFinite(n)?Math.max(0,Math.ceil(n))+" "+(d.units??""):"Until removed"}];
+  return [{key,id:e.id,label,hint,img:visual(key).img,source:e.name,time:d?.label&&Number.isFinite(n)?d.label:Number.isFinite(n)?Math.max(0,Math.ceil(n))+" "+(d.units??""):"Until removed"}];
  });
 }
-export async function afflict(a,opts,{saving,grant,say,dice,adjust}){
- if(!game.user.isGM&&!(opts.key==="poisoned"&&opts.mode==="auto"&&opts.fail==="0"&&opts.success==="0"&&a.isOwner))throw Error("GM only.");
+export function validateCondition(opts){
  const {key,rounds,bonus,source,mode}=opts;
  if(!Object.hasOwn(conditions,key)||!Number.isInteger(rounds)||rounds<0||rounds>9999||!Number.isInteger(bonus)||Math.abs(bonus)>99)throw Error("Check condition, rounds and modifier.");
  const [label,,,normal]=conditions[key];
- if(immune(a,key,source))return say(a,label+" · immune");
  const saveKey=mode==="auto"?normal:mode;
  if(!["none","spell","poison","paralyzation","petrification","rod","breath"].includes(saveKey))throw Error("Invalid save.");
  const poison=key==="poisoned";
  if(poison)for(const value of [opts.fail,opts.success])if(!/^(?:\d{1,4}|[1-9]\d?d[1-9]\d{0,2}(?:[+-]\d{1,3})?)$/.test(value))throw Error("Use 0, a number or dice such as 2d6+1.");
+ return saveKey;
+}
+export async function afflict(a,opts,{saving,grant,say,dice,adjust}){
+ if(!game.user.isGM&&!(opts.key==="poisoned"&&opts.mode==="auto"&&opts.fail==="0"&&opts.success==="0"&&a.isOwner))throw Error("GM only.");
+ const saveKey=validateCondition(opts),{key,rounds,bonus,source}=opts;
+ const [label]=conditions[key],poison=key==="poisoned";
+ if(immune(a,key,source))return say(a,label+" - immune");
  const saved=saveKey==="none"?false:await saving(a,saveKey,bonus);
  if(saved==null)return;
  if(!saved){

@@ -1,0 +1,81 @@
+import {conditions} from "./conditions.mjs";
+const ns="adnd2e-native";
+export const isMonster=a=>a?.type==="npc"&&!a.getFlag?.(ns,"partyVault");
+const check=(v,m)=>{if(!v)throw Error(m)};
+export function hitDice(hd,bonus=0){
+ if(!Number.isFinite(hd)||hd<=0||hd>100||!Number.isInteger(hd*4)||!Number.isSafeInteger(bonus))return "";
+ const whole=Math.floor(hd),fraction=(hd-whole)*8;
+ return [whole?whole+"d8":"",fraction?"1d"+fraction:""].filter(Boolean).join("+")+(bonus>0?"+":"")+(bonus||"");
+}
+export function xpValue(hd,bonus=0,adjust=0){
+ if(!hd)return 0;
+ const tier=hd+adjust;
+ if(tier<1||tier===1&&bonus< -1)return 7;
+ if(tier>=13)return 3000+1000*(Math.floor(tier)-13);
+ if(tier>=11)return 2000;
+ if(tier>9||tier===9&&bonus>0)return 1400;
+ return [7,15,35,65,120,175,270,420,650,975][Math.ceil(tier)+(Number.isInteger(tier)&&bonus>0?1:0)];
+}
+export const naturalSpeed=a=>({T:0,S:3,M:3,L:6,H:9,G:12})[a.system.training.size]??3;
+export const profiles=a=>(a.system.monster?.attacks??[]).map(({name,count,damage,bonus,effect="",rounds=1,saveMod=0})=>({name,count,damage,bonus,effect,rounds,saveMod}));
+export function sequence(a){
+ check(isMonster(a)&&!a.system.training.transformed,"Select an NPC in its normal form.");
+ const rows=profiles(a);
+ check(rows.length&&rows.length<=12,"Add a natural attack first.");
+ const strikes=[];
+ for(const r of rows){
+  check((!r.effect||Object.hasOwn(conditions,r.effect))&&Number.isInteger(r.rounds)&&r.rounds>=0&&r.rounds<=9999&&Number.isInteger(r.saveMod)&&Math.abs(r.saveMod)<=99,"Check effect, rounds and save adjustment.");
+  check(typeof r.name==="string"&&r.name.trim()&&r.name.length<=48&&Number.isInteger(r.count)&&r.count>0&&r.count<=12&&Number.isInteger(r.bonus)&&Math.abs(r.bonus)<=50&&/^[1-9]\d?d[1-9]\d?([+-]\d{1,2})?$/.test(r.damage),"Check name, count, hit bonus and damage (e.g. 1d6+2).");
+  for(let i=0;i<r.count;i++)strikes.push(r);
+ }
+ check(strikes.length<=24,"Maximum 24 strikes per routine.");
+ return strikes;
+}
+export function monsterView(a){
+ if(!isMonster(a))return null;
+ const t=a.system.training,m=a.system.monster;
+ const xp=xpValue(t.hd,t.hdBonus,m.xpAdjustment);
+ const rows=profiles(a).map(r=>({...r,choices:Object.entries(conditions).map(([k,[label]])=>({k,label,selected:r.effect===k}))}));
+ const immunities=Object.entries(conditions).map(([k,[label]])=>({k,label,on:!!m.immunities?.[k]}));
+ return {immunities,formula:hitDice(t.hd,t.hdBonus),xp,award:m.overrideXP?m.xp:xp,speed:naturalSpeed(a),rows,count:rows.reduce((n,r)=>n+r.count,0)};
+}
+export async function rollMonsterHP(a,silent=false){
+ check(game.user.isGM&&isMonster(a),"GM only for NPCs.");
+ const t=a.system.training,formula=hitDice(t.hd,t.hdBonus);
+ check(formula,"Set HD from 0.25 to 100 in quarter increments.");
+ check(!t.hitDiceLog?.trim(),"This NPC uses class HP. Retain the existing hit dice log or edit it in Abilities first.");
+ const roll=await new Roll(formula).evaluate(),hp=Math.max(1,roll.total);
+ await a.update({"system.resources.hitPoints.value":hp,"system.resources.hitPoints.max":hp});
+ if(!silent)await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML(a.name+" · HP "+hp),whisper:[game.user.id]});
+ return hp;
+}
+export function registerMonsterHP(){
+ Hooks.on("createToken",async(token,options,userId)=>{
+  if(!game.user.isGM||userId!==game.user.id||token.actorLink||!token.parent?.id||token.parent.pack)return;
+  const a=token.actor;
+  if(!isMonster(a)||!a.isToken||!a.system.monster.rollOnDrop||!a.system.training.hd)return;
+  if(token._source?.delta?.system?.resources?.hitPoints?.value!=null)return;
+  try{await rollMonsterHP(a,true)}catch(e){ui.notifications.warn(a.name+" · "+e.message)}
+ });
+}
+export async function editMonster(a,cmd,index,field,value){
+ check(game.user.isGM&&isMonster(a),"GM only.");
+ if(cmd==="roll"){
+  if(a.system.resources.hitPoints.max>0&&!await foundry.applications.api.DialogV2.confirm({window:{title:"Roll new HP?"},content:"<p>Replace current and maximum HP for this NPC?</p>",rejectClose:false}))return;
+  return rollMonsterHP(a);
+ }
+ const rows=profiles(a);
+ if(cmd==="add"){
+  check(rows.length<12,"Maximum 12 attack rows.");
+  rows.push({name:"Natural attack",count:1,damage:"1d6",bonus:0,effect:"",rounds:1,saveMod:0});
+ }else{
+  check(Number.isInteger(index)&&rows[index],"Reopen this NPC.");
+  if(cmd==="remove")rows.splice(index,1);
+  else{
+   check(["name","count","damage","bonus","effect","rounds","saveMod"].includes(field),"Invalid field.");
+   rows[index][field]=typeof value==="string"?value.trim():value;
+  }
+ }
+ if(rows.length)sequence({type:"npc",system:{training:{},monster:{attacks:rows}}});
+ await a.update({"system.monster.attacks":rows});
+}

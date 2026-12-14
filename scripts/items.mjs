@@ -71,13 +71,13 @@ export function equipmentAC(a,includeDex=true,opts={}){
  return dex+base-bonus+(opts.deferLoad?0:a.system.combat.loadAC??0)+(item?item.system.armorValue-a.toObject().system.combat.armorClass:0);
 }
 export async function weaponDamage(a,mode,fallback,reduce=false,opts={}){
- const weapon=a.system.training.transformed?{name:"Natural attack",system:{damageRoll:a.system.training.formDamage,damageBonus:0}}:worn(a,"weapon")??fallback;
+ const weapon=opts.naturalStrike?fallback:a.system.training.transformed?{name:"Natural attack",system:{damageRoll:a.system.training.formDamage,damageBonus:0}}:worn(a,"weapon")??fallback;
  const {damage,ammo,large}=opts.resolved??profile(a,weapon??{system:{}},opts.target);
  if(!weapon||!validDamage(damage))throw Error("Equip a weapon with a valid damage roll.");
  const c=a.system.identity;
- const factor=mode==="backstab"&&c.className.split("/").includes("Thief")?Math.min(5,2+Math.floor((classLevel(a,"Thief")-1)/4)):1;
+ const factor=opts.chargeDouble?2:mode==="backstab"&&c.className.split("/").includes("Thief")?Math.min(5,2+Math.floor((classLevel(a,"Thief")-1)/4)):1;
  const extra=(opts.training??trainingFor(a,weapon,opts.projectile)).damage;
- const ability=physical(a,opts.category||weapon.system.category||opts.weapon,{...opts,strBow:weapon.system.strBow??opts.strBow}).damage;
+ const ability=opts.naturalStrike?0:physical(a,opts.category||weapon.system.category||opts.weapon,{...opts,strBow:weapon.system.strBow??opts.strBow}).damage;
  const bonus=extra+(weapon.system.magicBonus??0)+weapon.system.damageBonus+a.system.training.damage+ability;
  const roll=await new Roll("("+damage+") * "+factor+" + ("+bonus+")").evaluate();
  const penalty=reduce?reduction(roll)*factor:0;

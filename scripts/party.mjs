@@ -1,3 +1,6 @@
+import {registerEncounters,encounterHTML,bindEncounters} from "./encounters.mjs";
+import {lootHTML,bindLoot,countWater,drinks} from "./loot.mjs";
+import {recoveryHTML,bindRecovery} from "./recovery.mjs";
 import {clockHTML,bindClock,registerClock,restRecord,mealReset} from "./calendar.mjs";
 import {queue} from "./queue.mjs";
 import {grantXP} from "./careers.mjs";
@@ -20,7 +23,7 @@ export function roster(actors,users){
 }
 function stacks(a){
  return a.items.filter(i=>i.type==="equipment"&&!i.system.capacity&&i.system.quantity>0&&!onGround(a,i)&&
-  (i.system.kind==="day-ration"||/^(?:(?:one |1 )?day[ -]?|daily |iron |standard )?rations?$/i.test(i.name.trim())));
+  (i.system.kind==="day-ration"||i.system.kind!=="day-water"&&/^(?:(?:one |1 )?day[ -]?|daily |iron |standard )?rations?$/i.test(i.name.trim())));
 }
 export const supplies=a=>stacks(a).reduce((n,i)=>n+i.system.quantity,0);
 export async function applyParty(a,action,amount){
@@ -33,6 +36,14 @@ export async function applyParty(a,action,amount){
  if(action==="rest"){
   await a.update(restPatch(a));
   return "Rested";
+ }
+ if(action==="drink"){
+  const [item]=drinks(a);
+  if(!item)throw Error("No carried Day Water");
+  const remaining=countWater(a)-1;
+  if(Number.isFinite(a.getFlag?.("adnd2e-native","waterSince")))await a.update({"flags.adnd2e-native.waterSince":game.time.worldTime});
+  await item.update({"system.quantity":item.system.quantity-1});
+  return "1 water consumed ("+remaining+" left)";
  }
  if(action==="eat"){
   const [item]=stacks(a);
@@ -47,12 +58,13 @@ export async function applyParty(a,action,amount){
 }
 
 const esc=v=>foundry.utils.escapeHTML(String(v));
-const labels={xp:"Award XP",rest:"Long Rest",eat:"Consume Provisions"};
+const labels={xp:"Award XP",rest:"Long Rest",eat:"Consume Provisions",drink:"Drink Water"};
 export function registerParty(){
  let panel;
+ registerEncounters(()=>{if(panel?.rendered)panel.refreshEncounters?.()});
  registerClock(()=>roster(game.actors.contents,game.users.contents),()=>{if(panel?.rendered)panel.refreshClock?.()},stacks);
  class Party extends foundry.applications.api.ApplicationV2 {
-  static DEFAULT_OPTIONS={id:"adnd2e-party",window:{title:"Party",icon:"fa-solid fa-users",resizable:true},position:{width:890,height:"auto"}};
+  static DEFAULT_OPTIONS={id:"adnd2e-party",window:{title:"Party",icon:"fa-solid fa-users",resizable:true},position:{width:980,height:"auto"}};
   async _renderHTML(){
    this.members=roster(game.actors.contents,game.users.contents);
    const assigned=this.members.some(m=>m.players.length);
@@ -62,22 +74,25 @@ export function registerParty(){
      <td><strong>${esc(a.name)}</strong><small>${esc(players.join(", ")||"Player-owned")}</small><small data-rest></small><small data-timers></small></td>
      <td data-total>${a.system.identity.experience}</td>
      <td><input type="number" aria-label="XP for ${esc(a.name)}" min="0" step="1" placeholder="0"></td>
-     <td data-stock>${supplies(a)}</td>
+     <td data-stock>${supplies(a)}</td><td data-water>${countWater(a)}</td>
      <td><input type="checkbox" data-auto="foodSince" aria-label="Auto food for ${esc(a.name)}"></td>
+     <td><input type="checkbox" data-auto="waterSince" aria-label="Auto water for ${esc(a.name)}"></td>
      <td><input type="checkbox" data-auto="bedSince" aria-label="Bed rest for ${esc(a.name)}"> <span data-bed></span></td>
     </tr>`).join("");
    return `<section class="party-body">${clockHTML()}
-    <div class="party-list"><table><thead><tr><th><input type="checkbox" data-all aria-label="Select all"></th><th>Character / Player</th><th>XP</th><th>Add XP</th><th>Rations</th><th>Auto food</th><th>Bed rest</th></tr></thead>
+    <div class="party-tabs"><button type="button" data-view="party" aria-pressed="true">Party</button><button type="button" data-view="recovery" aria-pressed="false">Recovery</button><button type="button" data-view="loot" aria-pressed="false">Loot</button><button type="button" data-view="encounters" aria-pressed="false">Encounters</button></div>
+    <div class="party-main">
+    <div class="party-list"><table><thead><tr><th><input type="checkbox" data-all aria-label="Select all"></th><th>Character / Player</th><th>XP</th><th>Add XP</th><th>Rations</th><th>Water</th><th>Auto food</th><th>Auto water</th><th>Revival rest</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     ${rows?`<div class="party-actions"><button type="button" data-do="xp"><i class="fa-solid fa-star"></i>Award XP</button>
     <button type="button" data-do="rest"><i class="fa-solid fa-moon"></i>Long Rest</button>
-    <button type="button" data-do="eat"><i class="fa-solid fa-utensils"></i>Consume Provisions</button></div>
-    <small>Left column selects recipients. Long Rest restores daily powers without moving time. Auto food and Bed rest run independently every 24 hours, even with Party closed. Hover over the last rest to see recent dates.</small>`:"<p>Assign a Character to a player or grant player ownership first.</p>"}
-    <div role="status"></div></section>`;
+    <button type="button" data-do="eat"><i class="fa-solid fa-utensils"></i>Consume Provisions</button><button type="button" data-do="drink"><i class="fa-solid fa-droplet"></i>Drink Water</button></div>
+    <small>Auto food and water each use one carried unit per 24 hours. Long Rest restores daily powers without moving time. Revival rest counts required days after revival. For HP healing, use Recovery. Hover over the last rest to see recent dates.</small>`:"<p>Assign a Character to a player or grant player ownership first.</p>"}
+    </div>${recoveryHTML(this.members)}${lootHTML(this.members)}${encounterHTML}<div role="status"></div></section>`;
   }
   _replaceHTML(html,content){
    content.innerHTML=html;
-   const rows=[...content.querySelectorAll("tbody tr")];
+   const rows=[...content.querySelectorAll("[data-member]")];
    const all=content.querySelector("[data-all]");
    const check=r=>r.querySelector("input[type=checkbox]");
    const xp=r=>r.querySelector("input[type=number]");
@@ -90,6 +105,9 @@ export function registerParty(){
    for(const r of rows)check(r).onchange=sync;
    sync();
    bindClock(this,content,supplies);
+   bindRecovery(this,content);
+   bindLoot(this,content,dayRations,supplies);
+   bindEncounters(this,content,()=>roster(game.actors.contents,game.users.contents));
    const status=content.querySelector("[role=status]");
    const controls=[...content.querySelectorAll("button,input")];
    for(const button of content.querySelectorAll("[data-do]"))button.onclick=async()=>{

@@ -27,18 +27,23 @@ function diff(actor,before){
   .map(([id,v])=>[id,v,after.plans.get(id),game.combat.id,game.combat.getFlag(ns,"roundState")?.key]);
  return edits.length||effects.length||ammo.length||declarations.length?{uuid:actor.uuid,edits,effects,ammo,declarations}:null;
 }
+// Only one tracked operation runs at a time in the GM queue.
+let links;
+export function linkSaveCard(ref){links?.push(ref)}
 export function tracked(a,tokens,name,fn){
  if(!game.user.isGM)return fn();
  return queue(async()=>{
   const actors=[...new Map([a,...tokens.map(t=>t.actor)].map(v=>[v.uuid,v])).values()];
   const before=actors.map(snapshot);
+  links=[];
   try{return await fn()}
   finally{
+   const cards=links;links=null;
    const changes=actors.map((v,i)=>diff(v,before[i])).filter(Boolean);
-   if(changes.length){
+   if(changes.length||cards.length){
     const label=a.name+" · "+name+" → "+actors.filter(v=>changes.some(c=>c.uuid===v.uuid)).map(v=>v.name).join(", ");
     await ChatMessage.create({whisper:[game.user.id],content:foundry.utils.escapeHTML(label),
-     flags:{[ns]:{undo:{changes,done:false}}}});
+     flags:{[ns]:{undo:{changes,cards,done:false}}}});
    }
   }
  });
@@ -57,6 +62,15 @@ async function restore(msg){
     ||change.effects.some(([id,,end])=>!equal(now.effects.get(id)??null,end));
   if(conflict)throw Error(actor.name+" changed since this action. Undo newer actions first.");
   plans.push({actor,...change});
+ }
+ for(const {id,i} of undo.cards??[]){
+  const card=game.messages.get(id),data=card?.getFlag(ns,"areaSave");
+  if(!data)continue;
+  const path="flags."+ns+".areaSave.";
+  if(i==null){
+   if(data.rows.some(r=>!["pending","Undone"].includes(r.state)))throw Error("Undo resolved saves first.");
+   await card.update({[path+"cancelled"]:true});
+  }else await card.update({[path+"rows"]:data.rows.map((v,j)=>j===i?{...v,state:"Undone"}:v)});
  }
  for(const {actor,edits,effects,ammo=[],declarations=[]} of plans){
   for(const [id,[quantity,equipped]] of ammo)await actor.items.get(id).update({"system.quantity":quantity,"system.equipped":equipped});

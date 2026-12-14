@@ -6,7 +6,7 @@ export function score(a,key){
  const v=a.system.abilities[key];
  return v?v.value+v.temporary:10;
 }
-const warrior=a=>a.system.identity.className.split("/").some(c=>["Fighter","Ranger","Paladin"].includes(c));
+export const warrior=a=>a.system.identity.className.split("/").some(c=>["Fighter","Ranger","Paladin"].includes(c));
 export const exceptional=a=>warrior(a)&&family(a.system.identity.race)!=="Halfling"&&score(a,"strength")===18;
 const strengthRows=[
  [1,-5,-4,1,3,1,0],[2,-3,-2,1,5,1,0],[3,-3,-1,5,10,2,0],[5,-2,-1,10,25,3,0],

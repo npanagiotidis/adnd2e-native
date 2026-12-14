@@ -1,6 +1,8 @@
 // PHB spell entries. The GM selects the creatures in the affected area.
 const blast=rank=>Math.min(rank,10)+"d6";
 export const areas={
+ "Shout":{roll:()=>"2d6",element:"sound"},
+ "Fire Storm":{roll:rank=>"2d8+"+rank,element:"fire"},
  "Fireball":{roll:blast,element:"fire"},
  "Lightning Bolt":{roll:blast,element:"lightning"},
  "Burning Hands":{roll:rank=>"1d3+"+Math.min(20,2*rank),element:"fire"},
@@ -14,6 +16,11 @@ export function castHint(name,kind){
  if(name==="Stoneskin")return "One target · 1d4 + half caster level";
  if(name==="Protection From Normal Missiles")return "One target · 1 turn per level";
  if(name==="Shield")return "Self · frontal protection";
+ if(name==="Power Word, Stun")return "One living target · duration by current HP · no save";
+ if(name==="Glitterdust")return "20 ft cube · dust and save vs blindness";
+ if(name==="Hold Monster")return "1–4 creatures · spell save · 1 round per level";
+ if(name==="Shout")return "30 ft cone · save for half and avoid deafness";
+ if(name==="Fire Storm")return "Select victims manually, including the 10 ft fringe · save for half";
  if(name==="Ice Storm")return "Hail only · 3d10 · no save";
  if(Object.hasOwn(areas,name))return "Select victims · save for half";
  if(name==="Hold Person")return "Up to 4 · single save "+(kind==="wizard"?"−3":"−2");

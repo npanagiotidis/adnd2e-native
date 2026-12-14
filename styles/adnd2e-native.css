@@ -119,3 +119,71 @@
 #adnd2e-party [data-timers]:not(:empty) {font-weight:600;margin-top:3px}
 #adnd2e-party [data-bed] {white-space:nowrap}
 #adnd2e-party [data-rest]:not(:empty) {cursor:help;text-decoration:underline dotted}
+
+#adnd2e-party .party-tabs {display:flex;gap:6px;border-bottom:1px solid #94856d;padding-bottom:6px}
+#adnd2e-party .party-tabs button {flex:0 1 145px}
+#adnd2e-party .party-tabs [aria-pressed=true] {background:#58332b;color:#fff4d8}
+#adnd2e-party :is(.party-main,.recovery-view):not([hidden]) {display:grid;gap:10px;overflow:auto}
+#adnd2e-party [hidden] {display:none!important}
+#adnd2e-party .recovery-view :is(th,td) {text-align:left}
+#adnd2e-party .recovery-view select {max-width:185px;width:100%}
+#adnd2e-party .recovery-view [data-hp] {white-space:nowrap;min-width:76px;font-variant-numeric:tabular-nums}
+#adnd2e-party [data-rate] {font-weight:bold}
+
+#adnd2e-party .party-loot:not([hidden]) {display:grid;gap:12px;overflow:auto;padding:3px}
+#adnd2e-party .loot-money {display:grid;grid-template-columns:repeat(5,minmax(75px,1fr));gap:10px}
+#adnd2e-party .loot-money label {padding:8px;background:rgba(165,127,70,.12);border-radius:5px}
+#adnd2e-party .loot-money b {float:right;font-variant-numeric:tabular-nums}
+#adnd2e-party .loot-money input {width:100%;margin-top:5px}
+#adnd2e-party .loot-line,#adnd2e-party [data-recipients] {display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#adnd2e-party .loot-line button {flex:0 1 auto;width:auto;padding-inline:12px}
+#adnd2e-party [data-stack] {flex:1;min-width:130px}
+#adnd2e-party [data-recipients] {max-height:14vh;overflow:auto}
+#adnd2e-party [data-recipients] label {display:flex;align-items:center;gap:5px}
+#adnd2e-party [data-wallet],#adnd2e-party [data-weight] {flex:1;font-variant-numeric:tabular-nums}
+
+.ledger .monster-heading {display:flex;justify-content:space-between;align-items:center;margin:15px 0;padding:12px 16px;background:#23343d;color:#faf3e3;border-left:4px solid var(--gold)}
+.ledger .monster-heading h2 {border:0;color:var(--gold);margin:2px 0 0;padding:0;overflow-wrap:anywhere}
+.ledger .monster-heading small,.ledger .monster-xp {display:block}
+.ledger .monster-heading b {font:22px Georgia;color:var(--gold);white-space:nowrap}
+.ledger .monster-stats,.ledger .monster-attack {display:grid;align-items:center;gap:8px;margin-bottom:8px}
+.ledger .monster-stats {grid-template-columns:repeat(6,minmax(0,1fr))}
+.ledger .monster-attack {grid-template-columns:minmax(105px,2fr) 65px 72px minmax(85px,1fr) 34px}
+.ledger .monster-attack input,.ledger .monster-stats input {width:100%;min-width:0}
+.ledger .monster-sheet .monster-roll {background:var(--wine);color:white}
+.ledger .monster-xp {color:var(--wine);font:22px Georgia}
+.ledger .monster-sheet textarea {width:100%;min-height:75px}
+
+.ledger .monster-proc,.ledger .monster-immunity,.ledger .monster-saves {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 14px}
+.ledger .monster-proc {grid-template-columns:2fr 1fr 1fr;background:#e7ddca;padding:6px 10px}
+.ledger .monster-sheet h3 {color:var(--wine)}
+.ledger .monster-saves label {font-size:12px}
+.ledger .monster-saves input {display:block;width:100%}
+.ledger .monster-sheet textarea {display:block;margin:4px 0 12px}
+
+#adnd2e-party .party-encounters {overflow:auto}
+#adnd2e-party .enc-toolbar,#adnd2e-party .enc-title {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 12px}
+#adnd2e-party .enc-toolbar button {flex:0 1 auto;width:auto;padding-inline:16px}
+#adnd2e-party .enc-toolbar select {flex:1}
+#adnd2e-party .enc-title {padding:9px 12px;background:#23343d;color:#faf3e3;border-left:4px solid #dfbc76}
+#adnd2e-party .enc-grid {display:grid;grid-template-columns:1.2fr 1fr;gap:18px;margin:12px 0}
+#adnd2e-party .enc-pc,#adnd2e-party .enc-foe {display:flex;align-items:center;gap:6px;padding:6px 4px;border-bottom:1px solid #99866c55;overflow-wrap:anywhere}
+#adnd2e-party .enc-foe {justify-content:space-between}
+#adnd2e-party .enc-foe small {margin-left:27px}
+#adnd2e-party .enc-foe input[type=number] {flex:0 0 100px}
+#adnd2e-party .enc-pc b {margin-left:auto;font-variant-numeric:tabular-nums}
+#adnd2e-party button[data-pay] {background:#64202d;color:#fff4d8}
+
+.native-spell-config {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;max-height:68vh;overflow:auto;padding:5px}
+.native-spell-config :is(small,.wide) {grid-column:1/-1}
+.native-spell-config :is(select,input:not([type=checkbox])) {display:block;width:100%;margin-top:3px}
+.ledger button[data-magic=area] {background:#23343d;color:#faf3e3}
+.native-area-saves > div {padding: 6px 0; border-top: 1px solid #916e443d; font-size: 13px; font-variant-numeric: tabular-nums;}
+.native-area-saves button {width: 100%; margin-top: 4px; background: #593025; color: #fff3d4; font-weight: bold;}
+.native-condition-panel {display:grid;gap:10px}
+.native-condition-panel label {display:flex;align-items:center;gap:8px;justify-content:space-between;margin:4px 0}
+.native-condition-panel label :is(select,input[type=number]) {width:53%;flex:none}
+.native-condition-panel .members {max-height:28vh;overflow:auto;padding:0 6px}
+.native-condition-panel .members label {justify-content:flex-start;padding:5px;border-bottom:1px solid #977b553d}
+.native-condition-panel small {line-height:1.35;opacity:.86}
+.ledger .ailment div {flex:1}

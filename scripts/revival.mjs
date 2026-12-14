@@ -70,7 +70,7 @@ export async function revive(a,b,name,plan,dice,grant,say){
   await b.deleteEmbeddedDocuments("ActiveEffect",ids);
   const bed=full?0:Math.max(1,Math.ceil(days));
   await b.update({"system.training.initialCon":initial,"system.training.revived":t.revived+1,
-   "system.training.conLoss":t.conLoss+1,"system.training.bedDays":bed,...recoveryReset(b,0),
+   "system.training.conLoss":t.conLoss+1,"system.training.bedDays":bed,...recoveryReset(b,0),...(b.getFlag?.(ns,"recovery")?{"flags.adnd2e-native.recovery":null}:{}),
    "system.resources.hitPoints.value":full?(hpMaximum(b.system,1)??b.system.resources.hitPoints.max):1});
   await say(b,name+" · returned to life · −1 CON · "+(full?"full HP":"1 HP · "+bed+" days of bed rest"));
  }else{
@@ -79,7 +79,7 @@ export async function revive(a,b,name,plan,dice,grant,say){
  }
  if(full){
   const rest=ok?Math.max(1,Math.ceil(b.type==="npc"&&t.hd?t.hd:b.system.identity.level)):0;
-  await a.update({"system.training.magicalYears":a.system.training.magicalYears+3,"system.training.bedDays":rest,...recoveryReset(a,0)});
+  await a.update({"system.training.magicalYears":a.system.training.magicalYears+3,"system.training.bedDays":rest,...recoveryReset(a,0),...(a.getFlag?.(ns,"recovery")?{"flags.adnd2e-native.recovery":null}:{})});
   await say(a,"Resurrection · +3 magical years · "+rest+" days of bed rest");
   if(shock){
    const target=shockChance(con(a));

@@ -1,7 +1,8 @@
+import {areaShapes,compileRule,configureRule,ruleFor,ruleHint} from "./automation.mjs";
 import {restPatch} from "./party.mjs";
 import {classLevel} from "./core.mjs";
 import {castHint} from "./spells.mjs";
-import {automatic,dispatch} from "./play.mjs";
+import {automatic,dispatch,sourceSpell} from "./play.mjs";
 import {specialist,innate} from "./traits.mjs";
 const classes=a=>a.system.identity.className.split("/");
 const progression={
@@ -79,7 +80,11 @@ export function magicView(a){
    const own=e=>bonus&&m.schools.includes(e.id+"="+spec.i);
    if(bonus)max++;
    const known=available.filter(e=>!wizard||m.known.includes(e.id)&&(!bonus||choices.some(c=>!c.barred&&m.schools.includes(e.id+"="+c.i))));
-   const prepared=known.map(e=>({...e,auto:automatic(e.name),hint:castHint(e.name,e.kind),qty:count(m.prepared,e.id)})).filter(e=>e.qty);
+   const prepared=known.filter(e=>m.prepared.includes(e.id)).map(e=>{
+    const builtin=automatic(e.name),rule=!builtin&&ruleFor(e.id);
+    return {...e,auto:builtin||!!rule,configurable:!builtin&&game.user.isGM,area:Object.hasOwn(areaShapes,e.name),
+     hint:rule?ruleHint(compileRule(rule,sourceSpell(a,e.kind))):castHint(e.name,e.kind),qty:count(m.prepared,e.id)};
+   });
    const used=prepared.reduce((sum,e)=>sum+e.qty,0);
    const reserved=bonus&&!prepared.some(own);
    return {level:i+1,key:kind+(i+1),max,used,free:max-used,full:used>=max,
@@ -154,9 +159,10 @@ export async function spellAction(a,cmd,id,damage,school,rear=false){
   const index=prepared.indexOf(id);
   if(index<0)throw Error("No prepared copy.");
   prepared.splice(index,1);
+  if(cmd==="configure"&&game.user.isGM&&!automatic(spell.name))return await configureRule(spell,sourceSpell(a,spell.kind));
   if(cmd==="unprepare"&&m.open)return await update({prepared});
-  if(cmd!=="cast"||m.open||view.over)throw Error("Finish preparation before casting.");
-  return await dispatch(a,{id,damage,rear});
+  if(!["cast","area"].includes(cmd)||m.open||view.over)throw Error("Finish preparation before casting.");
+  return await dispatch(a,{id,damage,rear},cmd==="area");
  }finally{busy.delete(a.uuid)}
 }
 

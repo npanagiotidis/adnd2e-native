@@ -1,3 +1,5 @@
+import {ruleFor} from "./automation.mjs";
+import {naturalSpeed,sequence} from "./monster.mjs";
 import {immobile,afraid} from "./conditions.mjs";
 import {tracked,queue} from "./history.mjs";
 import {worn} from "./items.mjs";
@@ -6,7 +8,7 @@ const gm=()=>game.user===game.users?.activeGM;
 const state=b=>b?.started&&b.getFlag?.(ns,"roundState");
 const check=(v,msg)=>{if(!v)throw Error(msg)};
 const warn=e=>ui.notifications.warn(e.message);
-const times={"Fear":4,"Magic Missile":1,"Shield":1,"Sleep":1,"Charm Person":1,"Invisibility":2,"Mirror Image":2,"Blur":2,"Haste":3,"Slow":3,"Fireball":3,"Lightning Bolt":3,"Cure Light Wounds":5,"Cure Serious Wounds":7,"Cure Critical Wounds":8,"Heal":9};
+const times={"Shout":4,"Fire Storm":7,"Power Word, Stun":1,"Glitterdust":2,"Hold Monster":5,"Ice Storm":4,"Burning Hands":1,"Cone of Cold":5,"Flame Strike":8,"Fear":4,"Magic Missile":1,"Shield":1,"Sleep":1,"Charm Person":1,"Invisibility":2,"Mirror Image":2,"Blur":2,"Haste":3,"Slow":3,"Fireball":3,"Lightning Bolt":3,"Cure Light Wounds":5,"Cure Serious Wounds":7,"Cure Critical Wounds":8,"Heal":9};
 const gear=a=>a.system.training.transformed?"natural":[worn(a,"weapon")?.id,worn(a,"ammo")?.id].join("/");
 function member(a,b=game.combat){
  if(!state(b))return;
@@ -14,23 +16,20 @@ function member(a,b=game.combat){
  check(rows.length<=1,"Use separate actors for duplicate combatants.");
  return rows[0];
 }
-export function plan(c){
- const raw=c?.getFlag(ns,"plan");
- if(!raw)return;
- const p=JSON.parse(raw);
- if(p.key===state(c.parent)?.key&&p.round===c.parent.round)return p;
-}
+import {plan,stance,unable,movement,initiatives,manage,rollSurprise} from "./tactics.mjs";
+export {plan};
 export async function prepare(a,x,name){
  if(!(x.id||name==="Attack"||name==="Other")||!member(a))return x;
  const s=state(game.combat);
  check(game.users.activeGM,"An active GM is required.");
  if(!s.open)return {...x,turnKey:s.key};
+ if(x.retreat&&name==="Other"&&["Flee","Withdraw"].includes(x.retreat))return {...x,declare:s.key,time:0,label:x.retreat};
  let time=0,label="";
  if(x.id||name==="Other"){
   const result=await foundry.applications.api.DialogV2.prompt({
    window:{title:"Declare · "+name},
    content:(x.id?"<p>Enter the numeric casting time. For longer spells agree a modifier with the GM.</p>":'<label>Action<input name="description" maxlength="60" required></label>')+
-    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?times[name]??"":0)+'"></label>',
+    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?times[name]??ruleFor(x.id)?.time??"":0)+'"></label>',
    ok:{label:"Declare",callback:(_,btn)=>{const f=btn.form.elements;return [f.modifier.valueAsNumber,f.description?.value.trim()??""]}},rejectClose:false});
   if(!result)return null;
   [time,label]=result;
@@ -39,24 +38,42 @@ export async function prepare(a,x,name){
 }
 export function route(a,x,tokens,name,author,resolve){
  const c=member(a),b=c?.parent,s=state(b);
+ check(!unable(c),"Cannot act while surprised or retreating.");
+ if(x.routine){
+  check(name==="Attack"&&game.user.isGM&&game.user.id===author&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid&&!x.extra&&!x.charge&&!x.brace&&!x.pursuit,"GM: select one other token for the full attack.");
+  sequence(a);
+ }
+ if(x.pursuit)check(name==="Attack"&&c&&!s.open&&game.users.get(author)?.isGM,"GM only during resolution.");
+ if(x.charge||x.brace)check(name==="Attack"&&c&&s.open&&tokens.length===1&&!x.extra&&!a.system.training.bedDays,"Declare against one target before turns.");
+ if(x.retreat)check(name==="Other"&&c&&s.open&&["Flee","Withdraw"].includes(x.retreat)&&!a.system.training.bedDays&&movement(a,x.retreat)>0,"Declare a valid retreat during declarations.");
  if(x.declare||x.turnKey)check(c&&(x.declare||x.turnKey)===s.key,"Round changed. Choose the action again.");
  if(c&&(x.id||name==="Attack"||name==="Other")){
   check(gm(),"Use the active GM for combat.");
   check(!immobile(a)&&(!afraid(a)||name==="Other"),"Check active conditions.");
   if(s.open)return queue(async()=>{
    check(x.declare===s.key&&state(b)?.open&&state(b).key===s.key&&!c.defeated,"Declaration closed or combatant defeated.");
+   check(!unable(c),"Unable to act.");
    check(!plan(c),"Already declared. Ask the GM to clear it first.");
    check(tokens.every(t=>(t.document??t).parent?.id===(b.scene??canvas.scene)?.id),"Target in another scene.");
    const attack=name==="Attack",other=name==="Other";
    check(!attack||tokens.length<=1,"Select at most one target.");
    check(!other||typeof x.label==="string"&&x.label.trim()&&x.label.length<=60,"Enter an action.");
-   const speed=attack?Number(a.system.combat.weaponSpeed):x.time;
+   if(x.charge||x.brace){
+    const w=a.system.training.transformed?null:worn(a,"weapon");
+    const foe=tokens[0].actor;
+    check(foe&&foe.uuid!==a.uuid&&member(foe)&&!member(foe).defeated,"Choose another active combatant.");
+    check(!x.projectile&&!x.enchanted&&!x.pursuit&&!(x.charge&&x.brace)&&x.mode!=="backstab"&&!["Bow","Crossbow","Thrown","Sling"].includes(w?.system.category||x.weapon),"Choose a melee attack.");
+    if(x.charge)check(movement(a,"Charge")>0,"Cannot charge without movement.");
+    if(x.brace)check(w&&/spear|pike|halberd|glaive|ranseur|partisan|trident|polearm|bardiche|voulge|guisarme|bill-guisarme|spetum|fork/i.test(w.name),"Equip a suitable spear or polearm first.");
+   }
+   if(x.retreat)x={...x,time:0,label:x.retreat+" · MV "+movement(a,x.retreat)+(x.retreat==="Flee"?" · free rear attacks":"")};
+   const speed=x.routine?naturalSpeed(a):attack?Number(a.system.combat.weaponSpeed):x.time;
    check(Number.isInteger(speed)&&speed>=(other?-99:0)&&speed<=99,"Invalid speed or casting time.");
    const mod=speed+Number(a.system.combat.initiativeModifier);
    check(Number.isInteger(mod),"Invalid initiative modifier.");
    const roll=await new Roll("1d10 + ("+mod+")").evaluate();
-   const label=attack?(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
-   const data={key:s.key,round:b.round,status:"pending",x,author,label,gear:attack?gear(a):null,
+   const label=x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?"Charge MV "+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
+   const data={key:s.key,round:b.round,status:"pending",x,author,label,gear:x.routine?JSON.stringify(sequence(a)):attack?gear(a):null,
     targets:tokens.map(t=>[t.id,t.actor.uuid]),speed,mod,total:roll.total};
    await c.update({initiative:roll.total,[path]:JSON.stringify(data)},{turnEvents:false});
    return roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML("Initiative · "+label),
@@ -64,6 +81,8 @@ export function route(a,x,tokens,name,author,resolve){
   });
   check(!x.declare&&name!=="Other","Declarations closed.");
   const p=plan(c);
+  check(!p?.x.routine||x.pursuit||x.extra,"Full attack already declared this round.");
+  check(!p?.x.charge||x.pursuit,"Charge already declared this round.");
   if(!game.users.get(author)?.isGM)check(c===b.combatant&&(!p||p.status==="done"&&p.x.name==="Attack"&&name==="Attack"),"Wait for your declared turn or ask the GM.");
  }
  check(name!=="Other","Other requires an open declaration phase.");
@@ -81,7 +100,7 @@ export async function interrupt(a){
 }
 export async function execute(b,resolve){
  const c=b.combatant,p=plan(c);
- if(!gm()||b!==game.combat||!state(b)||state(b).open||p?.status!=="pending"||c.defeated||!c.actor)return;
+ if(!gm()||b!==game.combat||!state(b)||state(b).open||unable(c)||p?.status!=="pending"||c.defeated||!c.actor)return;
  const a=c.actor,raw=c.getFlag(ns,"plan");
  const targets=p.targets.map(([id,uuid])=>{
   const t=(b.scene??canvas.scene)?.tokens.get(id);
@@ -92,11 +111,13 @@ export async function execute(b,resolve){
   if(c!==b.combatant||state(b)?.key!==p.key||c.getFlag(ns,"plan")!==raw||c.defeated)return;
   const user=game.users.get(p.author);
   check(user&&a.testUserPermission(user,"OWNER"),"Declaration owner changed.");
-  check(p.gear===null||gear(a)===p.gear,"Restore declared equipment or clear this action.");
+  check(!p.x.routine||naturalSpeed(a)===p.speed,"Restore declared size or clear this action.");
+  check(p.gear===null||(p.x.routine?JSON.stringify(sequence(a)):gear(a))===p.gear,"Restore declared equipment or clear this action.");
   check(!immobile(a)&&(!afraid(a)||p.x.name==="Other"),"Unable to act. Clear or retry after recovery.");
   acting=c;
   try{
-   if(p.x.name==="Other"&&!p.x.id)await ChatMessage.create({content:foundry.utils.escapeHTML(a.name+" · "+p.label),...(c.hidden?{whisper:[game.user.id]}:{})});
+   if(p.x.brace&&!b.turns.some(t=>stance(t)==="Charge"&&plan(t)?.targets?.[0]?.[1]===a.uuid&&p.targets[0]?.[1]===t.actor?.uuid))await ChatMessage.create({content:foundry.utils.escapeHTML(a.name+" · Set vs charge: no matching charge.")});
+   else if(p.x.name==="Other"&&!p.x.id)await ChatMessage.create({content:foundry.utils.escapeHTML(a.name+" · "+p.label),...(c.hidden?{whisper:[game.user.id]}:{})});
    else await resolve(a,p.x,targets,p.author);
    await c.update({[path]:JSON.stringify({...p,status:"done"})});
   }finally{acting=null}
@@ -111,9 +132,9 @@ export async function begin(b,resolve){
  await queue(async()=>{
   const s=state(b);
   check(gm()&&s?.open,"Declarations are closed.");
-  const updates=b.turns.map(c=>({_id:c.id,initiative:plan(c)?.total??null}));
+  const updates=initiatives(b);
   check(updates.some(u=>u.initiative!=null),"Declare at least one action first.");
-  if(b.turns.some(c=>c.actor&&!c.defeated&&!plan(c))){
+  if(b.turns.some(c=>c.actor&&!c.defeated&&!unable(c)&&!plan(c))){
    const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Missing declarations"},content:"<p>Place undeclared combatants last for manual actions?</p>",rejectClose:false});
    if(!ok)return;
   }
@@ -159,21 +180,23 @@ export function register(dispatch,resolve){
   const top=bar(html.querySelector(".combat-tracker-header"),s?(s.open?"Declare · Attack / Cast / Other":"Resolve · "+b.round):"");
   if(gm()){
    if(!s)button(top,"Open declarations",()=>{const data={};openRound(b,data);return b.update(data)});
-   else if(s.open)button(top,"Begin turns",()=>begin(b,resolve));
+   else if(s.open){button(top,"Surprise",()=>rollSurprise(b));button(top,"Begin turns",()=>begin(b,resolve))}
    else button(top,"Retry current",()=>execute(b,resolve));
   }
   if(!s)return;
   for(const row of html.querySelectorAll("li[data-combatant-id]")){
    const c=b.combatants.get(row.dataset.combatantId);
    if(!c?.actor||!c.actor.isOwner||c.defeated)continue;
-   const p=plan(c),root=bar(row.querySelector(".token-name"),p?p.label+" · "+p.status+" · "+p.total:"");
+   const p=plan(c),root=bar(row.querySelector(".token-name"),p?p.label+" · "+p.status+" · "+(s.open?p.total:c.initiative??"-"):"");
+   if(stance(c)&&(!p||!p.x.charge&&!p.x.retreat))root.prepend(stance(c)+" · ");
+   if(gm())button(root,"Morale / Status",()=>manage(c));
    if(p){
     root.title="Speed / time "+p.speed+" · Total modifier "+p.mod+" · "+p.targets.map(([id])=>(b.scene??canvas.scene)?.tokens.get(id)?.name??"?").join(", ");
     if(gm()&&p.status==="pending")button(root,"Clear",()=>queue(async()=>{
      check(plan(c)?.status==="pending"&&state(b)?.key===s.key,"Action changed.");
      await c.update({[path]:null,...(state(b).open?{initiative:null}:{})});
     }));
-   }else if(s.open)button(root,"Other",()=>dispatch(c.actor,{name:"Other"}));
+   }else if(s.open&&!unable(c))button(root,"Other",()=>dispatch(c.actor,{name:"Other"}));
   }
  });
 }

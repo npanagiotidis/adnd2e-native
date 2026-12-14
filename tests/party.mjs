@@ -43,7 +43,7 @@ assert.equal(binding.restricted,true);
 assert.equal(binding.onDown(),true);
 const html=await panel._renderHTML();
 assert.equal(html.match(/data-member=/g).length,2);
-assert.match(html,/Consume Provisions/);
+assert.match(html,/Consume Provisions/);assert.match(html,/data-view="encounters"/);assert.match(html,/data-battle/);
 binding.onDown();
 assert.equal(panel.rendered,false);
 console.log("Party: P toggle, GM permissions, unique PCs, multiclass XP, rest, carried rations OK");
