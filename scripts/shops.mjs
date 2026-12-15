@@ -80,6 +80,7 @@ async function exchange(source,dest,i,n,total){
   assert(result.length===2&&actors.every((a,j)=>matches(a,after[j])),"Payment cancelled.");
   assert(source.items.get(i.id)===i,"Item changed during payment.");
   await moveItem(source,[dest],i.id,n);
+  return {wallet:before[0],remaining:after[0]};
  }catch(e){
   const undo=actors.flatMap((a,j)=>matches(a,after[j])?[coinPatch(a,before[j])]:[]);
   if(undo.length)await update(undo);
@@ -106,7 +107,7 @@ export async function trade(req,user){
    note=" / CHA "+r.total+" vs "+target+(ok?" passed":" failed");
   }
   assert(quote(req,user).i===i,"Item changed.");
-  await exchange(source,dest,i,req.n,total);
+  const {wallet,remaining}=await exchange(source,dest,i,req.n,total);
   if(req.side==="buy"){
    const stock=s.stock.flatMap(row=>{
     if(row.id!==req.item)return [row];
@@ -115,6 +116,17 @@ export async function trade(req,user){
    });
    try{await save({...s,stock},s.id)}
    catch{note+=" / Stock display stale. GM must refresh the shop."}
+   const coins=sign=>Object.keys(units).map(k=>[k,sign*(wallet[k]-remaining[k])])
+    .filter(([,n])=>n>0).map(([k,n])=>n+" "+k).join(", ");
+   const change=coins(-1);
+   return [
+    "Purchase completed - "+pc.name+" / "+s.name,
+    "Bought "+req.n+" x "+req.name,
+    "Paid "+coins(1)+(change?" / Change "+change:""),
+    "Total deducted "+format(total),
+    "Wallet "+format(amount(wallet))+" -> "+format(amount(remaining)),
+    ...(note?[note.slice(3)]:[])
+   ].join("\n");
   }
   return "Completed / "+pc.name+" / "+s.name+" / "+req.side+" "+req.n+" x "+req.name+" / "+format(total)+note;
  });
@@ -187,6 +199,6 @@ export function registerShop(){
   let text;
   try{text=await trade(structuredClone(req),msg.author)}
   catch(e){text="Trade / "+e.message}
-  await ChatMessage.create({whisper:[...new Set([game.user.id,userId])],content:esc(text)});
+  await ChatMessage.create({whisper:[...new Set([game.user.id,userId])],content:esc(text).replaceAll("\n","<br>")});
  });
 }
