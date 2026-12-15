@@ -1,3 +1,4 @@
+import {variant} from "./enchanted-gear.mjs";
 import {catalog} from "./gear.mjs";
 import {catalog as spells} from "./catalog.mjs";
 
@@ -135,6 +136,7 @@ export async function enchanted(n,roll,choose=async(k,options)=>options[0]){
   if(name==="Ring of Three Wishes")charges=3;
   if(name==="Ring of Multiple Wishes")charges=await roll("2d4");
  }
+ name=await variant(name,roll);
  const alias="Unidentified "+(["potion","scroll","ring","rod","staff","wand"][id-89]??"item");
  return {alias,item:{name,type:"equipment",system:{price:0,quantity:1,weight:0.1,power:name,cursed,charges,chargeMax:max||charges,chargeCost:1,
  notes:"DMG "+row.key+" / "+label+". GM resolves powers. Adjust the cost before spending multiple charges."}}};

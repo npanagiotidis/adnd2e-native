@@ -59,8 +59,9 @@ export function charisma(n){
 }
 export function physical(a,category,opts={}){
  if(a.system.training.transformed)return {hit:0,damage:0};
- const str=strength(score(a,"strength"),exceptional(a)?a.system.training.exceptional:0);
  const missile=["Bow","Crossbow","Thrown","Sling"].includes(category)||opts.projectile||opts.enchanted;
+ const ogre=(!missile||category==="Thrown")&&score(a,"strength")<19&&a.effects?.some(e=>e.active&&e.getFlag?.("adnd2e-native","kind")==="gear-ogre");
+ const str=ogre?strength(18,100):strength(score(a,"strength"),exceptional(a)?a.system.training.exceptional:0);
  const force=category==="Thrown"||!missile||category==="Bow"&&opts.strBow;
  const mod=v=>force?v:category==="Bow"?Math.min(0,v):0;
  return {hit:mod(str.hit)+(missile?dexterity(score(a,"dexterity")).missile:0),damage:mod(str.damage)};

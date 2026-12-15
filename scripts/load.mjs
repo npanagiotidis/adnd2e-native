@@ -124,7 +124,10 @@ export function prepareLoad(a){
  const flying=a.effects.some(e=>e.active&&e.getFlag(ns,"kind")==="Fly");
  if(!flying){
   const factor=raw?s.resources.movement/raw:1;
-  s.resources.movement=Math.max(0,Math.floor(load.mv*factor));
+  const boots=a.effects.some(e=>e.active&&e.getFlag(ns,"kind")==="gear-speed");
+  const speed=24-Math.max(0,Math.floor(((s.resources.bodyWeight||0)+load.total-200)/10));
+  const mv=boots&&load.mv>0?Math.max(load.mv,speed)*Math.min(1,factor):load.mv*factor;
+  s.resources.movement=Math.max(0,Math.floor(mv));
  }
  s.combat.loadHit=load.hit;
  s.combat.loadAC=load.ac;

@@ -4,7 +4,7 @@ import {queue} from "./queue.mjs";
 const ns="adnd2e-native",day=86400;
 const steps=new Map([[60,"1 Round"],[600,"1 Turn"],[3600,"1 Hour"],[28800,"8 Hours"],[day,"1 Day"]]);
 const esc=s=>foundry.utils.escapeHTML(String(s));
-const stamp=t=>game.time?.calendar?.format(t)??"";
+import {stamp,registerDate,editDate} from "./campaign-clock.mjs";
 const flag=(a,k)=>a.getFlag?.(ns,k);
 const path=k=>"flags."+ns+"."+k;
 const now=()=>game.time?.worldTime??0;
@@ -88,7 +88,7 @@ export async function advance(seconds){
 }
 export function clockHTML(){
  return `<div class="party-clock"><div><strong>Time &amp; Calendar</strong> <time></time></div>
- <div class="party-actions">${[...steps].map(([n,s])=>`<button type="button" data-step="${n}">+${s}</button>`).join("")}</div>
+ <div class="party-actions">${game.user.isGM?'<button type="button" data-edit-date>Edit date &amp; time</button>':""}${[...steps].map(([n,s])=>`<button type="button" data-step="${n}">+${s}</button>`).join("")}</div>
  <small data-clock-note></small></div>`;
 }
 function timers(a){
@@ -96,6 +96,7 @@ function timers(a){
  return active.map(e=>e.name+" · "+(e.duration.label||Math.ceil(e.duration.remaining)+" "+e.duration.units)).join(" / ");
 }
 export function bindClock(panel,root,supplies){
+ const edit=root.querySelector("[data-edit-date]");
  const rows=[...root.querySelectorAll("[data-member]")];
  const actor=r=>panel.members[Number(r.dataset.member)].actor;
  const refresh=()=>{
@@ -105,6 +106,7 @@ export function bindClock(panel,root,supplies){
   panel.refreshTravel?.();
   panel.refreshScreen?.();
   root.querySelector("time").textContent=stamp(now());
+  if(edit)edit.disabled=!!panel.busy;
   const combat=game.combat?.started;
   root.querySelector("[data-clock-note]").textContent=combat?"Combat active. +1 Round ends the current round for everyone.":"World time · 1 round = 1 minute · 1 exploration turn = 10 minutes";
   for(const b of root.querySelectorAll("[data-step]"))b.disabled=!!panel.busy||!!combat&&b.dataset.step!=="60";
@@ -126,6 +128,13 @@ export function bindClock(panel,root,supplies){
   }
  };
  panel.refreshClock=refresh;
+ if(edit)edit.onclick=async()=>{
+  if(panel.busy||!game.user.isGM)return;
+  panel.busy=true;refresh();
+  try{await editDate()}
+  catch(e){ui.notifications.error(e.message)}
+  finally{panel.busy=false;refresh();panel.refreshDomains?.();panel.refreshEncounters?.()}
+ };
  for(const r of rows)for(const c of r.querySelectorAll("[data-auto]"))c.onchange=async()=>{
   const a=actor(r),key=c.dataset.auto,value=c.checked?now():null;
   if(!game.user.isGM||panel.busy)return refresh();
@@ -150,6 +159,7 @@ export function bindClock(panel,root,supplies){
 export function registerClock(members,refresh,stacks){
  Hooks.on("combatStart",combat=>interruptRecovery(combat));
  Hooks.on("createCombatant",c=>{if(c.parent?.started)return interruptRecovery(c.parent,[c])});
+ registerDate(()=>refresh());
  CONFIG.time.roundTime=60;
  CONFIG.time.turnTime=0;
  for(const hook of ["updateCombat","deleteCombat","updateActor","updateItem","createItem","deleteItem","createActiveEffect","updateActiveEffect","deleteActiveEffect"])

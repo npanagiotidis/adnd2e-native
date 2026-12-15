@@ -1,3 +1,4 @@
+import {stamp} from "./campaign-clock.mjs";
 import {constitution,score,warrior} from "./abilities.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native",day=86400;
@@ -120,7 +121,7 @@ export function bindRecovery(panel,root){
    care.disabled=!!panel.busy||!["rest","travel"].includes(mode.value);
    row.querySelector("[data-hp]").textContent=hp.value+" / "+hp.max;
    row.querySelector("[data-rate]").textContent=rate(p.mode,actors.find(h=>h.id===p.healer));
-   row.querySelector("[data-next]").textContent=Number.isFinite(p.since)?"Next: "+game.time.calendar.format(p.since+day)+(p.mode==="bed"?" · "+p.streak+"/7":"")+(p.hungry?" · Missing provisions":"")+(p.healer&&!care.value?" · Healer unavailable":""):"";
+   row.querySelector("[data-next]").textContent=Number.isFinite(p.since)?"Next: "+stamp(p.since+day)+(p.mode==="bed"?" · "+p.streak+"/7":"")+(p.hungry?" · Missing provisions":"")+(p.healer&&!care.value?" · Healer unavailable":""):"";
   }
  };
  for(const [i,row] of rows.entries()){

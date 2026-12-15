@@ -69,10 +69,30 @@ export function spend(i,user,expected){
   const s=i.system;
   check(!concealed(i)&&!s.ground&&!s.bag&&s.quantity===1,"Identify, pick up and unpack the item first.");
   check(s.chargeMax>0&&s.charges===expected&&s.chargeCost>=1&&s.charges>=s.chargeCost,"Charges changed or insufficient. Check the item.");
+  const actor=i.actor;
+  const formula=/^Potion of Healing$/i.test(i.name)?"2d4+2":/^Potion of Extra-healing$/i.test(i.name)?"3d8+3":null;
+  let roll,before;
+  if(formula){
+   const hp=actor.system.resources.hitPoints;
+   before=hp.value;
+   check(!api.isDead(actor)&&hp.max>0&&before<hp.max,"Healing requires a living, injured character.");
+   roll=await new Roll(formula).evaluate();
+   check(actor.items.get(i.id)===i&&i.system.charges===expected&&!concealed(i)&&!i.system.ground&&!i.system.bag&&actor.system.resources.hitPoints.value===before&&!api.isDead(actor),"Item or HP changed. Try again.");
+  }
   const left=s.charges-s.chargeCost;
   const content="<b>"+esc(i.name)+"</b> - "+esc(i.actor.name)+"<br>"+esc(s.power||"Activated")+"<br>Charges "+left+" / "+s.chargeMax;
   await i.update({"system.charges":left});
   check(i.system.charges===left,"Charge update cancelled.");
+  if(roll){
+   try{
+    await api.adjust(actor,actor,roll.total);
+    check(actor.system.resources.hitPoints.value>before,"Healing cancelled.");
+   }catch(error){
+    if(actor.system.resources.hitPoints.value===before&&i.system.charges===left)await i.update({"system.charges":expected});
+    throw error;
+   }
+   return roll.toMessage({speaker:ChatMessage.getSpeaker({actor}),flavor:content});
+  }
   await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:i.actor}),content});
  });
 }
@@ -99,7 +119,9 @@ export async function magicAction(i,action){
   throw Error("Unknown item action.");
  });
 }
-export function registerMagicItems(){
+let api;
+export function registerMagicItems(options={}){
+ api=options;
  Hooks.on("createChatMessage",async(msg,opts,userId)=>{
   if(!active()||!msg.author?.active||msg.author.id!==userId)return;
   const req=msg.getFlag(ns,"useMagic");

@@ -1,3 +1,4 @@
+import {registerGear} from "./enchanted-gear.mjs";
 import {registerShop} from "./shops.mjs";
 import {registerSky} from "./sky.mjs";
 import {registerWeather} from "./weather.mjs";
@@ -120,7 +121,7 @@ class AdndCharacterData extends foundry.abstract.TypeDataModel {
       }),
       resources: new fields.SchemaField({
         hitPoints: new fields.SchemaField({ value: integer(), max: integer(), temporary: integer() }),
-        movement: integer(12,{min:0}),autoMove:new fields.BooleanField({initial:true}),
+        bodyWeight: integer(0,{min:0}),movement: integer(12,{min:0}),autoMove:new fields.BooleanField({initial:true}),
         clothed:new fields.BooleanField({initial:true}),
         coins:new fields.SchemaField(Object.fromEntries(["cp","sp","ep","gp","pp"].map(k=>[k,integer(0,{min:0})])))
       }),
@@ -245,7 +246,8 @@ Hooks.once("init", () => {
   });
   registerCompanions();
   registerTurning();
-  registerMagicItems();
+  registerMagicItems({adjust,isDead});
+  registerGear();
   registerLights();
   registerExploration();
   registerIllness({adjust,isDead});

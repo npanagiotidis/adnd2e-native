@@ -1,3 +1,4 @@
+import {stamp} from "./campaign-clock.mjs";
 import {isCompanion} from "./companions.mjs";
 import {grantXP} from "./careers.mjs";
 import {isMonster,monsterView} from "./monster.mjs";
@@ -165,7 +166,7 @@ export function bindEncounters(panel,root,members){
  function draw(){
   const e=current(list.value);
   if(!e){body.textContent="Start combat to track opponents. Finished encounters appear here automatically.";return}
-  const when=game.time.calendar.format(e.time);
+  const when=stamp(e.time);
   const title=`<div class="enc-title"><b>${esc(when)} · Round ${e.round}</b><strong>${esc(e.status.toUpperCase())}</strong></div>`;
   if(locked(e)){
    const undo=e.status==="paid";

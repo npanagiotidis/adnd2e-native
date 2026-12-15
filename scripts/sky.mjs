@@ -1,3 +1,4 @@
+import {campaignParts,hhmm} from "./campaign-clock.mjs";
 import {weatherAt} from "./weather.mjs";
 const ns="adnd2e-native",path="flags."+ns+".";
 const read=k=>game.settings.get(ns,k);
@@ -24,7 +25,7 @@ export function daylight(hour,rise,set,night){
 }
 function clock(){
  const t=Math.floor(game.time.worldTime);
- const c=game.time.calendar?.timeToComponents?.(t);
+ const c=campaignParts(t);
  if(Number.isFinite(c?.hour)&&Number.isFinite(c.minute))return c.hour+c.minute/60;
  return Math.floor(((t%86400)+86400)%86400/60)/60;
 }
@@ -99,7 +100,7 @@ export function registerSky(){
  Hooks.on("updateScene",(s,c,o)=>{
   if(!o?.skySync&&("active" in c||c.environment?.darknessLevelLock!==undefined||c.flags?.[ns]?.skyKind))sync();
  });
- Hooks.on("updateSetting",s=>{if(s.key?.startsWith(ns+".sky")||s.key?.startsWith(ns+".weather"))sync()});
+ Hooks.on("updateSetting",s=>{if(s.key===ns+".calendarOffset"||s.key?.startsWith(ns+".sky")||s.key?.startsWith(ns+".weather"))sync()});
 }
 export const skyHTML=`<div class="party-actions"><label>Viewed scene<select data-sky-kind>${Object.entries(kinds).map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join("")}</select></label>
 <button type="button" data-sky-apply>Apply scene type</button></div><small data-sky-status></small>`;
@@ -113,7 +114,7 @@ export function bindSky(panel,view){
   const lines=[s?s.name+" / "+kinds[kind(s)]:"No scene"];
   if(kind(s)==="outdoor"){
    lines.push(m.missing?"Missing weather preset for "+m.missing:m.weather==null?"Visual weather off":"Weather "+(m.weather||"clear"));
-   lines.push(s.environment?.darknessLevelLock?"Darkness locked":m.dark==null?"Day cycle off":"Sunrise "+m.rise+":00 / Sunset "+m.set+":00 / Darkness "+Math.round(m.dark*100)+"%");
+   lines.push(s.environment?.darknessLevelLock?"Darkness locked":m.dark==null?"Day cycle off":"Sunrise "+hhmm(m.rise,0)+" / Sunset "+hhmm(m.set,0)+" / Darkness "+Math.round(m.dark*100)+"%");
   }else lines.push("Scene weather and darkness are not automated.");
   info.textContent=lines.join(" | ");
  };

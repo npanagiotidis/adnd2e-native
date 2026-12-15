@@ -1,3 +1,4 @@
+import {stamp} from "./campaign-clock.mjs";
 import {vault,chest} from "./loot.mjs";
 import {queue} from "./queue.mjs";
 import {classLevel} from "./core.mjs";
@@ -131,7 +132,7 @@ export function bindDomains(panel,root){
    <td><div class="domain-line">${npc?`<button type="button" data-domain="loyalty">Loyalty ${r.loyalty}</button><button type="button" data-domain="morale">Morale ${npc.system.training.morale}</button>`:""}
    <button type="button" data-domain="remove">${r.npc?"Dismiss":"Remove"}</button></div></td></tr>`;
   }).join("")}</tbody></table>`:"Add a holding or recruit an existing NPC to start.";
-  get("[data-receipts]").textContent=receipts.map(r=>((game.time.calendar?.format?.(r.time))??"Day "+Math.floor(r.time/day))+" / "+r.amount+" GP").join("  |  ")||"No payments yet.";
+  get("[data-receipts]").textContent=receipts.map(r=>stamp(r.time)+" / "+r.amount+" GP").join("  |  ")||"No payments yet.";
  };
  view.onclick=async e=>{
   const btn=e.target.closest("[data-domain]");
