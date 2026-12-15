@@ -1,10 +1,12 @@
+import {ravenEnabled} from "./ravenloft.mjs";
 import {tracked,linkSaveCard} from "./history.mjs";
 const ns="adnd2e-native";
 const path="flags."+ns+".areaSave";
 const esc=s=>foundry.utils.escapeHTML(String(s));
 const get=msg=>msg?.author?.isGM?msg.getFlag(ns,"areaSave"):null;
 const allowed=(actor,user)=>actor&&(user.isGM||actor.testUserPermission(user,"OWNER"));
-const pending=(card,row)=>card&&!card.cancelled&&row?.state==="pending";
+const restricted=row=>row?.raven||row?.illness?.kind==="ravenCurse";
+const pending=(card,row)=>card&&!card.cancelled&&row?.state==="pending"&&(!restricted(row)||ravenEnabled());
 const submitting=new Set();
 export async function publishSaves(a,name,rows){
  if(!rows.length)return;
@@ -14,7 +16,8 @@ export async function publishSaves(a,name,rows){
  linkSaveCard({id:msg.id});
 }
 function label(row){
- const cost=row.damage==null?"": " | "+row.damage+" full / "+(row.half?Math.floor(row.damage/2):0)+" saved";
+ const cost=row.damage==null?"": " | "+row.damage+" full / "+(row.half?Math.floor(row.damage/2):0)+" saved before resistances";
+ if(restricted(row)&&row.state==="pending"&&!ravenEnabled())return row.name+" | Ravenloft checks disabled";
  if(row.state==="pending")return row.name+" | "+row.category+" "+row.target+"+ | modifier "+(row.bonus>=0?"+":"")+row.bonus+cost+(row.risk?" | On failure: "+row.risk:"");
  if(row.state!=="done")return row.name+" | "+row.state;
  return row.name+" | "+row.natural+" ("+row.total+") "+(row.ok?"Saved":"Failed")+(row.amount==null?"":" | "+row.amount+" dmg");
@@ -47,7 +50,7 @@ export function renderSaves(msg,html){
   const actor=foundry.utils.fromUuidSync(row.uuid);
   if(!allowed(actor,game.user))return;
   const btn=document.createElement("button");
-  btn.type="button";btn.textContent="Saving Throw";
+  btn.type="button";btn.textContent=row.raven?row.category+" Check":"Saving Throw";
   btn.onclick=()=>submit(msg.id,i,btn);
   line.append(btn);
  });
@@ -67,7 +70,7 @@ export async function receiveSave(msg,userId,apply){
  await tracked(b,[],card.name+" save",async()=>{
   const current=get(game.messages.get(id));
   if(!pending(current,current?.rows[i])||game.user!==game.users.activeGM||!allowed(b,msg.author))return;
-  const a=row.conditionRequest?b:await fromUuid(card.caster);
+  const a=row.conditionRequest||row.raven||row.illness||row.trap?b:await fromUuid(card.caster);
   if(!a)throw Error("Caster missing. Resolve manually.");
   const total=natural+row.bonus,ok=natural===20||(natural!==1&&total>=row.target);
   const rows=current.rows.map(v=>({...v}));

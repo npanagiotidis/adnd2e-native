@@ -1,3 +1,5 @@
+import {lightKind,lampInUse,fuelMinutes} from "./lights.mjs";
+import {removable} from "./magic-items.mjs";
 import {strength,score,exceptional} from "./abilities.mjs";
 import {family} from "./core.mjs";
 
@@ -45,6 +47,8 @@ export function validateStack(i,key,value){
 export async function relocate(a,id,target){
  const item=a.items.get(id);
  if(!item||!gear(item))throw Error("Item unavailable.");
+ removable(item);
+ if(lampInUse(item))throw Error("Extinguish the lantern first.");
  const bag=target? a.items.get(target):null;
  if(target&&target!=="ground"){
   if(!isBag(bag)||isBag(item)||bag.system.quantity!==1)throw Error("Choose a valid container. Nested containers are unavailable.");
@@ -56,7 +60,7 @@ export function inventoryRows(a){
  const bags=a.items.filter(isBag);
  return a.items.filter(i=>i.id!==a.system.identity.raceItemId).map(i=>{
   const s=i.system,bag=bagOf(a,i);
-  return {id:i.id,name:i.name,stats:s,type:i.type,equippable:gear(i),equipped:s.equipped,
+  return {id:i.id,name:i.name,light:lightKind(i)&&!s.ground&&!s.bag&&!s.secretId&&s.quantity>0,minutes:fuelMinutes(i),holy:s.kind==="holy-water"&&s.quantity>0&&!s.ground&&!s.bag,charged:!s.secretId&&s.chargeMax>0,usable:!s.ground&&!s.bag&&s.charges>=s.chargeCost,stats:s,type:i.type,equippable:gear(i),equipped:s.equipped,
    weight:pounds(s),stored:isBag(bag),ground:onGround(a,i),container:isBag(i),used:isBag(i)?stowed(a,i):0,
    bags:isBag(i)?[]:bags.map(b=>({id:b.id,name:b.name,selected:b.id===s.bag,ground:b.system.ground}))};
  });

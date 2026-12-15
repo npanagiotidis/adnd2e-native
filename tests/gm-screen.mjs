@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import {overview,combatHTML,correctHP,rollGM,bindScreen} from "../scripts/gm-screen.mjs";
+const user={id:"gm",isGM:true},messages=[];
+const hp={value:2,max:10,temporary:3};
+const actor={name:"<Cleric>",id:"a",getFlag:()=>({fatigue:1}),system:{
+ resources:{hitPoints:hp,movement:9},identity:{className:"Cleric",level:5},training:{},
+ combat:{thac0:18,saves:{paralyzation:9,rod:10,petrification:11,breath:12,spell:13}}},
+ effects:[{name:"Bless",active:true},{name:"Sleep",active:false}]};
+const member={actor,players:["Alex"]};
+globalThis.game={user,users:{contents:[user,{id:"player"},{id:"gm2",isGM:true}]},actors:{get:()=>actor},
+ settings:{get:(_,k)=>({ravenloftChecks:true,turnWorld:"ravenloft",turnSink:2,turnLord:true})[k]}};
+globalThis.foundry={utils:{escapeHTML:v=>v.replaceAll("<","&lt;")}};
+globalThis.ChatMessage={create:m=>messages.push(m)};
+globalThis.Roll=class{async evaluate(){return {total:17}}};
+const api={members:()=>[member],equipmentAC:()=>-1,supplies:()=>0,countWater:()=>2,woundView:()=>null,isDead:()=>false,setSheetHP:(_,v)=>hp.value=v};
+const v=overview(member,api);
+assert.deepEqual(v.flags,["Low HP","No food","March -1 hit"]);
+assert.deepEqual(v.effects,["Bless"]);
+assert.equal(v.hp,"2/10 +3");
+assert.equal(v.saves,"9 / 10 / 11 / 12 / 13");
+assert.equal(v.ac,-1);
+assert.ok(overview(member,{...api,isDead:()=>true}).flags.includes("Dead"));
+assert.ok(overview(member,{...api,woundView:()=>({stable:true})}).flags.includes("Stable"));
+const c={id:"c",name:"<Ogre>",initiative:0,actor};
+const order=combatHTML({started:true,round:2,turns:[c],combatant:c});
+assert.match(order,/aria-current="true"/);
+assert.match(order,/0 &middot; &lt;Ogre/);
+const panel={},fields={},view={querySelector:k=>fields[k]??={}};
+bindScreen(panel,{querySelector:()=>view},api);
+panel.refreshScreen();
+assert.match(fields["[data-gm-context]"].textContent,/Ravenloft \(-4\)/);
+assert.match(fields["[data-gm-party]"].innerHTML,/&lt;Cleric/);
+fields["[data-gm-alerts]"].checked=true;
+api.members=()=>[];
+panel.refreshScreen();
+assert.match(fields["[data-gm-party]"].innerHTML,/Assign/);
+await assert.rejects(correctHP(actor,5,2,api),/Party changed/);
+api.members=()=>[member];
+await assert.rejects(correctHP(actor,11,2,api),/maximum/);
+await assert.rejects(correctHP(actor,3,7,api),/HP changed/);
+await correctHP(actor,5,2,api);
+assert.equal(hp.value,5);
+await assert.rejects(rollGM(13),/Unknown/);
+assert.match(await rollGM(20),/17/);
+assert.deepEqual(messages[0].whisper,["gm","gm2"]);
+user.isGM=false;
+await assert.rejects(rollGM(20),/GM only/);
+await assert.rejects(correctHP(actor,6,5,api),/GM only/);
+assert.equal(hp.value,5);
+assert.equal(messages.length,1);
+console.log("GM screen: party alerts, Ravenloft, combat, private rolls and HP guards OK");

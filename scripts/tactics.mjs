@@ -1,3 +1,4 @@
+import {mountedSpeed} from "./mounts.mjs";
 import {score,dexterity} from "./abilities.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native",prefix="flags."+ns+".";
@@ -27,7 +28,7 @@ export function stance(c){
  return "";
 }
 export const unable=c=>["Surprised","Flee","Withdraw"].includes(stance(c));
-export const movement=(a,kind)=>Math.round((a.system.resources.movement??0)*({Charge:1.5,Withdraw:1/3,Flee:1}[kind]??1)*100)/100;
+export const movement=(a,kind)=>Math.round((mountedSpeed(a)??a.system.resources.movement??0)*({Charge:1.5,Withdraw:1/3,Flee:1}[kind]??1)*100)/100;
 export function bonuses(source,target,x,projectile){
  const state=stance(target);
  if(x.charge){
@@ -62,7 +63,20 @@ function guard(b,key){
 }
 const setState=(b,kind)=>({kind,key:data(b).key,round:b.round});
 const modInput=i=>`<input type="number" name="mod${i}" value="0" min="-20" max="20" required style="width:65px">`;
-export async function rollSurprise(b){
+const terrain={night:["Dungeon / night / clear sight",""],fog:["Smoke / heavy fog","6d6"],jungle:["Jungle / dense forest","1d10 * 10"],forest:["Light forest","2d6 * 10"],brush:["Scrub / brush","2d12 * 10"],grass:["Grassland / little cover","5d10 * 10"]};
+export const distanceOptions=Object.entries(terrain).map(([k,[label]])=>'<option value="'+k+'">'+label+'</option>').join("");
+export function distanceFormula(key,sides){
+ check(Object.hasOwn(terrain,key)&&[0,1,2].includes(sides),"Check terrain and surprise.");
+ return sides===2?"3d6":sides===1?"4d6":terrain[key][1];
+}
+export async function rollDistance(key,sides){
+ check(game.user===game.users.activeGM,"Active GM only.");
+ const formula=distanceFormula(key,sides);
+ if(!formula)return whisper("<b>Encounter distance</b> - limit of sight. Check lighting and line of sight.");
+ const roll=await new Roll(formula).evaluate();
+ return roll.toMessage({whisper:game.users.filter(u=>u.isGM).map(u=>u.id),flavor:esc("Encounter distance - "+(sides===2?"both sides surprised":sides===1?"one side surprised":terrain[key][0])+" - "+roll.total+" ft")});
+}
+export async function rollSurprise(b,terrainKey="night"){
  const key=data(b)?.key;
  const members=b.turns.filter(c=>!c.defeated&&c.actor);
  check(data(b)?.open&&!members.some(plan),"Roll surprise before declaring actions.");
@@ -76,9 +90,11 @@ export async function rollSurprise(b){
   const rolls={};
   for(const s of new Set(groups.map(g=>g.side)))rolls[s]=(await new Roll("1d10").evaluate()).total;
   const results=surpriseResults(groups,rolls);
+  const sides=new Set(results.filter(r=>r.total<=3).map(r=>r.side)).size;
   guard(b,key);
   const patches=members.filter(c=>stance(c)==="Surprised"||results.some(r=>r.c===c&&r.surprised)).map(c=>({_id:c.id,[prefix+"tactics"]:results.some(r=>r.c===c&&r.surprised)?setState(b,"Surprised"):null}));
   if(patches.length)await b.updateEmbeddedDocuments("Combatant",patches,{turnEvents:false});
+  await rollDistance(terrainKey,sides);
   await whisper("<b>Surprise</b><br>"+results.map(r=>esc(r.c.name+" · "+r.side+" d10 "+rolls[r.side]+" → "+r.total+" · "+(r.surprised?"Surprised":"Ready"))).join("<br>"));
  });
 }

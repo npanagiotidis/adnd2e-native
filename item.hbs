@@ -1,12 +1,41 @@
 <div class="ledger gear-form">
-<header><input aria-label="Name" data-key="name" value="{{label}}"></header>
-<main><section><h2>Item record</h2>
+<header><input aria-label="Name" data-key="name" value="{{label}}" {{#if artifact.hidden}}readonly{{/if}}></header>
+<main><section>
+{{#if artifact.visible}}
+<h2>{{#if artifact.hidden}}Unidentified item{{else}}Magic properties{{/if}}</h2>
+{{#if artifact.gm}}
+{{#if artifact.hidden}}
+<p>GM only &middot; {{artifact.trueName}}</p>
+<button type="button" data-artifact="identify">Identify</button>
+{{else}}
+<div class="row"><button type="button" data-artifact="setup">Configure magic</button><button type="button" data-artifact="hide">Hide identity</button></div>
+{{/if}}
+{{#if artifact.curse}}<strong>{{#if artifact.bound}}Bound{{else}}Cursed on equip{{/if}}</strong><button type="button" data-artifact="lift">Lift curse</button>{{/if}}
+{{/if}}
+{{#if artifact.power}}<p>{{artifact.power}}</p>{{/if}}
+{{#if artifact.charged}}
+<p>Charges {{s.charges}} / {{s.chargeMax}} &middot; Cost {{s.chargeCost}}</p>
+<div class="row">{{#if artifact.canUse}}<button type="button" data-artifact="use">Activate</button>{{/if}}
+{{#if artifact.gm}}<button type="button" data-artifact="refill">Recharge fully</button>{{/if}}</div>
+<small>Activation spends charges and posts the power to chat. Resolve its effect separately.</small>
+{{/if}}
+{{/if}}
+{{#if masked}}<p>Weight {{s.weight}} lb &middot; Quantity {{s.quantity}}</p><p>Ask the GM to identify this item.</p>{{else}}
+<h2>Item record</h2>
 <div class="pair"><label>Quantity<input type="number" min="0" data-key="quantity" value="{{s.quantity}}"></label>
 <label>Weight (lb)<input type="number" min="0" step="any" data-key="weight" value="{{s.weight}}"></label></div>
 <label>Unit value (cp)<input type="number" step="any" min="0" data-key="price" value="{{s.price}}"></label>
+{{#if editKind}}<label>Damage / critical type<select data-key="kind">{{#each kinds}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+{{#if showElements}}
+<h2>Extra damage</h2>
+<label><input type="checkbox" data-key="elementsActive" {{#if s.elementsActive}}checked{{/if}}> Active on hit</label>
+{{#if editKind}}<small>Enter dice or a fixed bonus. Leave unused types blank. Maximum criticals maximize all dice. Multipliers affect base damage only.</small>{{/if}}
+<div class="pair">{{#each elementRows}}<label>{{label}}<input type="text" data-key="elements.{{key}}" value="{{value}}" maxlength="12" placeholder="1d6" {{#unless ../editKind}}readonly{{/unless}}></label>{{/each}}</div>
+{{/if}}
 {{#if ammo}}<p>Ammo · {{s.ammo}} · {{s.damageRoll}} / {{s.damageLarge}}</p>{{/if}}
 {{#if weapon}}<label>Proficiency<select data-key="proficiency"><option value="">Match item name</option>{{#each profs}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label><p>{{s.size}} · {{s.kind}} {{#if s.ammo}} · requires {{s.ammo}} ammunition{{/if}}</p>
 <div class="pair"><label>Melee reach in feet (0 = auto)<input type="number" min="0" step="1" data-key="reach" value="{{s.reach}}"></label><label>ROF and ranges<input data-key="ranges" value="{{s.ranges}}" placeholder="2 7/14/21"></label></div>
+<label><input type="checkbox" data-key="underwater" {{#if s.underwater}}checked{{/if}}> Underwater crossbow (half range)</label>
 {{#if s.ranges}}<p>ROF and ranges S/M/L · {{s.ranges}}</p>{{/if}}
 <div class="pair"><label>Base speed factor<input type="number" min="0" data-key="speed" value="{{s.speed}}"></label>
 <label>Magic bonus<input type="number" min="0" data-key="magicBonus" value="{{s.magicBonus}}"></label></div>
@@ -19,5 +48,5 @@
 {{#if armor}}{{#if s.shield}}<label>{{s.shield}} · Shield bonus{{else}}<label>Armor group<select data-key="category">{{#each options}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label><label>Worn AC{{/if}}<input type="number" data-key="armorValue" value="{{s.armorValue}}"></label>{{/if}}
 {{#if storage}}<label>Container capacity (lb, 0 for ordinary items)<input type="number" min="0" step="any" data-key="capacity" value="{{s.capacity}}"></label>{{/if}}
 {{#if armor}}<label><input type="checkbox" data-key="magicArmor" {{#if s.magicArmor}}checked{{/if}}> Magical armor · exempt while worn</label>{{/if}}
-<label>Notes<textarea data-key="notes" rows="4" style="min-height:90px">{{s.notes}}</textarea></label>
-</section></main></div>
+{{#unless artifact.hidden}}<label>Notes<textarea data-key="notes" rows="4" style="min-height:90px">{{s.notes}}</textarea></label>
+{{/unless}}{{/if}}</section></main></div>

@@ -1,18 +1,19 @@
+import {dismissGroup} from "./companions.mjs";
 // Serialize GM actions and their undo so simultaneous damage cannot use the same old HP.
 const ns="adnd2e-native";
 import {queue} from "./queue.mjs";
 export {queue};
-const fields=["monster.tickCombat","monster.tickRound","monster.wasLow","monster.rout","magic.focus","training.reactionRound","training.reactions","training.exceptional","magic.known","magic.schools","training.initialCon","training.revived","training.conLoss","training.failedRevival","training.bedDays","resources.hitPoints.value","training.round","training.strikes","training.used","training.weekly","training.song","training.magicalYears","magic.prepared"];
+const fields=["training.energyLoss","training.hitDiceLog","training.fixedHP","identity.level","identity.className","identity.experience","identity.paths","identity.rankApproval","identity.dual","combat.thac0","combat.saves","resources.hitPoints.max","training.exposureLoss","monster.holyLoss","monster.tickCombat","monster.tickRound","monster.wasLow","monster.rout","magic.focus","training.reactionRound","training.reactions","training.exceptional","magic.known","magic.schools","training.initialCon","training.revived","training.conLoss","training.failedRevival","training.bedDays","resources.hitPoints.value","training.round","training.strikes","training.used","training.weekly","training.song","training.magicalYears","magic.prepared"];
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function snapshot(a){
  const data=a.toObject().system;
- const values=Object.fromEntries(fields.map(k=>[k,k.startsWith("monster.")&&!data.monster?undefined:foundry.utils.getProperty(data,k)]));
+ const values=Object.fromEntries(fields.map(k=>[k,k==="training.exposureLoss"?(data.training?.exposureLoss||0):k.startsWith("monster.")&&!data.monster?undefined:foundry.utils.getProperty(data,k)]));
  const effects=new Map(a.effects.map(e=>{
   const raw=e.toObject();
   delete raw._stats;
   return [e.id,raw];
  }));
- const ammo=new Map(a.items.filter(i=>i.type==="equipment"&&i.system.ammo).map(i=>[i.id,[i.system.quantity,i.system.equipped]]));
+ const ammo=new Map(a.items.filter(i=>i.type==="equipment"&&(i.system.ammo||i.system.kind==="holy-water")).map(i=>[i.id,[i.system.quantity,i.system.equipped]]));
  const weapons=new Map(a.items.filter(i=>i.type==="weapon").map(i=>[i.id,[i.system.equipped,!!i.system.ground,i.system.bag??""]]));
  const plans=new Map((game.combat?.combatants?.filter(c=>c.actor?.uuid===a.uuid)??[]).map(c=>[c.id,c.getFlag(ns,"plan")??null]));
  return {values,effects,ammo,weapons,plans};
@@ -30,7 +31,8 @@ function diff(actor,before){
  return edits.length||effects.length||ammo.length||weapons.length||declarations.length?{uuid:actor.uuid,edits,effects,ammo,weapons,declarations}:null;
 }
 // Only one tracked operation runs at a time in the GM queue.
-let links,include;
+let links,include,bonds;
+export function trackSummon(group,owner){bonds?.push({group,owner})}
 export function includeActor(actor){include?.(actor)}
 export function linkSaveCard(ref){links?.push(ref)}
 export function tracked(a,tokens,name,fn){
@@ -39,15 +41,15 @@ export function tracked(a,tokens,name,fn){
   const actors=[...new Map([a,...tokens.map(t=>t.actor)].map(v=>[v.uuid,v])).values()];
   const before=actors.map(snapshot);
   include=actor=>{if(!actors.some(v=>v.uuid===actor.uuid)){actors.push(actor);before.push(snapshot(actor))}};
-  links=[];
+  bonds=[];links=[];
   try{return await fn()}
   finally{
-   const cards=links;links=null;include=null;
+   const cards=links,groups=bonds;bonds=null;links=null;include=null;
    const changes=actors.map((v,i)=>diff(v,before[i])).filter(Boolean);
-   if(changes.length||cards.length){
+   if(changes.length||cards.length||groups.length){
     const label=a.name+" · "+name+" → "+actors.filter(v=>changes.some(c=>c.uuid===v.uuid)).map(v=>v.name).join(", ");
     await ChatMessage.create({whisper:[game.user.id],content:foundry.utils.escapeHTML(label),
-     flags:{[ns]:{undo:{changes,cards,done:false}}}});
+     flags:{[ns]:{undo:{changes,cards,groups,done:false}}}});
    }
   }
  });
@@ -77,6 +79,7 @@ async function restore(msg){
    await card.update({[path+"cancelled"]:true});
   }else await card.update({[path+"rows"]:data.rows.map((v,j)=>j===i?{...v,state:"Undone"}:v)});
  }
+ for(const ref of undo.groups??[])await dismissGroup(ref.group,ref.owner);
  for(const {actor,edits,effects,ammo=[],weapons=[],declarations=[]} of plans){
   for(const [id,[equipped,ground,bag]] of weapons)await actor.items.get(id).update({"system.equipped":equipped,"system.ground":ground,"system.bag":bag});
   for(const [id,[quantity,equipped]] of ammo)await actor.items.get(id).update({"system.quantity":quantity,"system.equipped":equipped});

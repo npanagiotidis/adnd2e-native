@@ -11,6 +11,11 @@ const tables={
  rogue:[0,1250,2500,5000,10000,20000,40000,70000,110000,160000,220000,440000,660000,880000,1100000,1320000,1540000,1760000,1980000,2200000],
  psion:[0,2200,4400,8800,16500,30000,55000,100000,200000,400000,600000,800000,1000000,1200000,1500000,1800000,2100000,2400000,2700000,3000000]
 };
+export function minimumXP(name,level){
+ if(level<1)return 0;
+ if(name==="Druid"&&level===16)return 1;
+ return (tables[name]??tables[classGroup(name)])[level-1];
+}
 const hd={warrior:[10,9,3],wizard:[4,10,1],rogue:[6,10,2],priest:[8,9,2],psion:[6,9,2]};
 const fmt=n=>n.toLocaleString("en-US");
 export function advancement(a){

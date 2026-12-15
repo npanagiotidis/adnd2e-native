@@ -91,9 +91,17 @@ export function bindRecovery(panel,root){
  const rows=[...view.querySelectorAll("[data-patient]")];
  for(const b of root.querySelectorAll("[data-view]"))b.onclick=()=>{
   const recovery=b.dataset.view==="recovery";
+  root.querySelector(".gm-screen").hidden=b.dataset.view!=="screen";
+  if(b.dataset.view==="screen")panel.refreshScreen?.();
   view.hidden=!recovery;main.hidden=b.dataset.view!=="party";
+  root.querySelector(".party-domains").hidden=b.dataset.view!=="domains";
+  if(b.dataset.view==="domains")panel.refreshDomains?.();
   root.querySelector(".party-loot").hidden=b.dataset.view!=="loot";
   root.querySelector(".party-encounters").hidden=b.dataset.view!=="encounters";
+  root.querySelector(".party-exploration").hidden=b.dataset.view!=="exploration";
+  root.querySelector(".party-travel").hidden=b.dataset.view!=="travel";
+  if(b.dataset.view==="travel")panel.refreshTravel?.();
+  if(b.dataset.view==="exploration")panel.refreshExploration?.();
   if(b.dataset.view==="encounters")panel.refreshEncounters?.(true);
   if(b.dataset.view==="loot")panel.refreshLoot?.();
   for(const tab of root.querySelectorAll("[data-view]"))tab.setAttribute("aria-pressed",String(tab===b));

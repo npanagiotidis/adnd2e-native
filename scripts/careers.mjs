@@ -43,6 +43,7 @@ export function career(a){
     ready:v.ready&&!frozen&&!initial,benefit:noHP?"Retain HP":dual?v.benefit:"Share ÷ "+rows.length+" · "+v.benefit};
   })};
 }
+export {sync as careerPatch};
 function sync(rows,dual,carry=0){
  const active=dual&&restricted(rows)?rows.slice(-1):rows;
  const tables=active.map(p=>progression(p.name,p.level));
@@ -70,6 +71,7 @@ export function beginDual(a,name){
  return {...patch,"system.magic.prepared":[],"system.magic.rested":false,"system.magic.open":false};
 }
 export function grantXP(a,amount){
+ if(a.system.identity.level===0&&a.system.training.energyLoss?.length)throw Error("Restore a class level before awarding XP.");
  const id=a.system.identity,rows=paths(id);
  if(!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(id.experience+amount))throw Error("Enter a positive whole XP award.");
  if(rows.length<2)return {"system.identity.experience":id.experience+amount};

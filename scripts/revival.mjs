@@ -1,3 +1,4 @@
+import {ravenEnabled,powerCheck,sides} from "./ravenloft.mjs";
 import {clearWound,woundView} from "./dying.mjs";
 import {recoveryReset} from "./calendar.mjs";
 import {family} from "./core.mjs";
@@ -5,6 +6,7 @@ import {shockChance,survival,hpMaximum} from "./abilities.mjs";
 export {survival};
 import {tracked} from "./history.mjs";
 const ns="adnd2e-native";
+export const ravenRevival=()=>ravenEnabled()&&game.settings.get(ns,"ravenRevival")===true;
 export const revivals=["Raise Dead","Resurrection"];
 const eligible=["Dwarf","Gnome","Half-Elf","Halfling","Human"];
 const con=a=>a.system.abilities.constitution.value+a.system.abilities.constitution.temporary;
@@ -45,6 +47,7 @@ export async function planRevival(a,b,name,rank){
  const elapsed=Number.isFinite(stamp)?Math.max(0,now()-stamp)/86400:null;
  const max=full?rank*3650:rank;
  const label=foundry.utils.escapeHTML(b.name);
+ const raven=ravenRevival();
  const result=await foundry.applications.api.DialogV2.prompt({
   window:{title:name+" · "+label},
   content:'<p>'+label+' · CON '+con(b)+' · survival '+chance+'% · prior revivals '+t.revived+'</p>'+
@@ -52,6 +55,7 @@ export async function planRevival(a,b,name,rank){
    '<label>Starting CON<input name="initial" type="number" min="1" max="25" required value="'+limit+'" '+(t.initialCon?'readonly':'')+'></label>'+
    (exception?'<label><input type="checkbox" name="exception"> GM allows this race for Raise Dead</label>':'')+
    (full?'<label><input type="checkbox" name="lifespan"> Died at the end of natural lifespan</label><label><input type="checkbox" name="shock" checked> Roll caster System Shock for three years of magical aging</label>':'')+
+   (raven?'<fieldset><legend>Ravenloft - caster Powers check (GM only)</legend><label>Die<select name="powerDie">'+sides.map(n=>'<option value="'+n+'">d'+n+'</option>').join("")+'</select></label><label>Fail on or below<input type="number" min="0" max="100" step="1" name="powerRisk" required></label><small>Failure of survival requires an undead ruling. Only the GM sees the Powers roll.</small></fieldset>':'')+
    '<p>Confirm eligibility and spend one prepared spell.</p>',
   ok:{label:"Roll survival",callback:(_,btn)=>Object.fromEntries(new FormData(btn.form))},rejectClose:false});
  assert(result,"Cancelled");
@@ -60,11 +64,15 @@ export async function planRevival(a,b,name,rank){
  assert(!exception||result.exception,"Race exception required.");
  assert(!result.lifespan,"Natural lifespan exhausted.");
  assert(Number.isInteger(initial)&&initial>=1&&initial<=25&&t.revived<initial,"Check initial CON and prior revivals.");
- return {full,days,initial,chance,shock:!!result.shock};
+ const die=Number(result.powerDie),risk=Number(result.powerRisk);
+ if(raven)assert(sides.includes(die)&&String(result.powerRisk??"").trim()&&Number.isInteger(risk)&&risk>=0&&risk<=die,"Check private Powers threshold before casting.");
+ return {full,days,initial,chance,shock:!!result.shock,...(raven?{powers:{die,risk}}:{})};
 }
 export async function revive(a,b,name,plan,dice,grant,say){
  const {full,days,initial,chance,shock}=plan;
  const t=b.system.training;
+ const raven=!!plan.powers&&ravenRevival();
+ if(raven)await powerCheck(a,plan.powers.risk,plan.powers.die,true,name);
  const ok=await dice(b,"1d100",name+" · Resurrection Survival ≤ "+chance)<=chance;
  if(ok){
   const dead=new Set(deaths(b));
@@ -77,7 +85,10 @@ export async function revive(a,b,name,plan,dice,grant,say){
   await say(b,name+" · returned to life · −1 CON · "+(full?"full HP":"1 HP · "+bed+" days of bed rest"));
  }else{
   await b.update({"system.training.failedRevival":true});
-  await say(b,"Resurrection Survival failed · divine intervention required");
+  if(raven){
+   await say(b,"Resurrection Survival failed.");
+   await ChatMessage.create({whisper:[game.user.id],content:foundry.utils.escapeHTML(b.name+" - Ravenloft: resolve undead return. Match "+b.system.identity.level+" HD, up to vampire. Keep the character marked dead until conversion.")},{messageMode:"self"});
+  }else await say(b,"Resurrection Survival failed · divine intervention required");
  }
  if(full){
   const rest=ok?Math.max(1,Math.ceil(b.type==="npc"&&t.hd?t.hd:b.system.identity.level)):0;

@@ -340,6 +340,11 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  }
  const answer=(card,i,author,n)=>receiveSave({author,getFlag:()=>({id:card.id,i}),rolls:[{formula:"1d20",dice:[{faces:20,results:[{result:n}]}],total:n}]},author.id,play.applyPlayerSave);
  const data=card=>card.getFlag(ns,"areaSave");
+ v.type=npc.type="npc";v.system.monster={damageRates:{fire:50,magic:0}};npc.system.monster={damageRates:{fire:150}};
+ const typed=await fire("Fireball",[v,npc],19);assert.equal(hp(npc),12);
+ await answer(typed,0,owner,19);assert.equal(hp(v),36);assert.equal(data(typed).rows[0].amount,4);
+ await undo();await undo();assert.deepEqual([hp(v),hp(npc)],[40,40]);
+ v.type=npc.type="character";delete v.system.monster;delete npc.system.monster;
  const card=await fire("Fireball",[v,w,npc,v],17);
  assert.equal(data(card).rows.length,2);
  assert.deepEqual([hp(v),hp(w),hp(npc)],[40,40,23]);
@@ -502,6 +507,7 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  const old=Roll.prototype.evaluate;
  Roll.prototype.evaluate=async function(opts){
   if(!opts?.maximize)return old.call(this);
+  if(this.formula==="1d6"){this.total=6;return this}
   assert.equal(this.formula,"(1d8) * 1 + (2)");
   this.total=10;this.dice=[{results:[{result:8}]}];return this;
  };
@@ -510,8 +516,30 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
   await play.dispatch(actor,x);assert.equal(rolls.length,0);
  };
  const hp=()=>target.system.resources.hitPoints.value;
+ target.type="npc";target.system.monster={damageRates:{S:50}};
+ await strike(20);assert.equal(hp(),35);await undo();assert.equal(hp(),40);
+ await strike(15,9);assert.equal(hp(),36);await undo();
+ sword.system.elements={fire:"1d6"};
+ target.system.monster.damageRates.fire=200;
+ await strike(20);assert.equal(hp(),23);await undo();assert.equal(hp(),40);
+ await strike(15,9,3);assert.equal(hp(),30);assert.ok(msgs.some(m=>m.content?.includes("Fire 3 x 200% = 6")&&m.content.includes("Total damage 10")));await undo();
+ await strike(2);assert.equal(hp(),40);
+ target.system.monster.minimumMagic=2;await strike(15);assert.equal(hp(),40);target.system.monster.minimumMagic=0;
+ target.system.monster.damageRates.S=0;await strike(15,7,5);assert.equal(hp(),30);await undo();
+ target.system.monster.damageRates.fire=0;await strike(15,7,5);assert.equal(hp(),40);
+ sword.system.elementsActive=false;await strike(15);assert.equal(hp(),40);
+ sword.system.elementsActive=true;sword.system.elements={fire:"1d6",cold:"2d4+1"};target.system.monster.damageRates.cold=50;
+ await strike(15,8,2,7);assert.equal(hp(),37);await undo();
+ delete sword.system.elements;
+ target.system.monster.damageRates.S=0;await strike(16);assert.equal(hp(),40);
+ target.system.monster.damageRates.S=200;await strike(15,7);assert.equal(hp(),26);await undo();
+ target.type="character";delete target.system.monster;
  await strike(20);assert.equal(hp(),30);await undo();assert.equal(hp(),40);
  await strike(19,5);assert.equal(hp(),35);await undo();
+ sword.system.cursed=true;await strike(1,3);assert.ok(sword.system.equipped&&!sword.system.ground);
+ const {equip:wear}=await import("../scripts/items.mjs");await assert.rejects(wear(actor,sword.id),/bound/);
+ const spare={id:"spare",type:"weapon",system:{quantity:1}};actor.items.push(spare);
+ await assert.rejects(wear(actor,spare.id),/bound/);actor.items.pop();sword.system.cursed=false;
  for(const n of [1,2,3,4,5,6]){
   await strike(1,n);assert.equal(formulas.at(-1),"1d6");
   assert.equal(hp(),40);
@@ -731,6 +759,13 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  await undo();assert.equal(hp(ally),40);assert.equal(ammo.system.quantity,12);
  rolls.push(15,4);await play.dispatch(archer,{...x,technique:"called",region:"Head"});
  assert.equal(hp(foe),36);assert.equal(hp(ally),40);assert.equal(rolls.length,0);await undo();
+ bow.system.elements={fire:"1d4"};ammo.system.elements={fire:"1d4",acid:"1d6"};
+ foe.type="npc";foe.system.monster={damageRates:{fire:50,acid:200}};
+ rolls.push(15,4,3,3,2);await play.dispatch(archer,{...x,technique:"called",region:"Head"});
+ assert.equal(hp(foe),29);assert.equal(ammo.system.quantity,11);await undo();assert.equal(hp(foe),40);assert.equal(ammo.system.quantity,12);
+ ammo.system.elements={fire:"1d4+@bad"};await assert.rejects(play.dispatch(archer,{...x,technique:"called",region:"Head"}),/Check Fire/);assert.equal(ammo.system.quantity,12);
+ delete bow.system.elements;delete ammo.system.elements;delete foe.system.monster;foe.type="character";
+ console.log("Elemental melee, maximum critical, immunity, stacked ammunition, invalid dice and undo OK");
  const battle=game.combat={id:"b",scene,started:true,round:2,getFlag:()=>null};
  battle.combatants=tokens.map(t=>({actor:t.actor,token:t,parent:battle,id:t.id,getFlag:()=>null}));
  const undoHook=hooks.renderChatMessageHTML;
@@ -870,4 +905,182 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  const battle=game.combat={id:"fight",round:2,started:true,combatants:[{actor:m,id:"a",getFlag:()=>null}]};battle.combatants[0].parent=battle;hp(m).value=15;rolls.push(17);await hooks.updateCombat(battle,{round:2},{});
  assert.equal(hp(m).value,19);assert.equal(m.system.monster.rout,battle.id);await hooks.updateCombat(battle,{round:2},{});assert.equal(hp(m).value,19);await undo();assert.equal(hp(m).value,15);assert.equal(m.system.monster.rout,"");
  console.log("Monster poison, drain, immunity, breath, owner save, morale, regeneration and undo OK");
+}
+
+{
+ const {damageResult,weaponType,rateRows,ratePatch,types}=await import("../scripts/damage.mjs");
+ const t=make("Skeleton");t.type="npc";const m=t.system.monster={immuneS:true,damageRates:{}};
+ assert.equal(damageResult(t,11,"S").points,0);
+ assert.equal(rateRows(m)[0].options.find(o=>o.selected).value,"0");
+ for(const [k,v] of Object.entries(ratePatch("S","50")))set(t,k,v);
+ assert.equal(damageResult(t,11,"S").points,5);assert.equal(m.immuneS,false);
+ assert.equal(damageResult(t,11,weaponType({kind:"P/S"})).points,11);
+ assert.equal(weaponType({kind:"S"},{kind:"P"}),"P");
+ for(const kind of Object.keys(types))for(const rate of [0,25,50,100,150,200]){
+  m.damageRates[kind]=rate;assert.equal(damageResult(t,11,kind).points,Math.floor(11*rate/100));
+ }
+ assert.throws(()=>ratePatch("S","75"));assert.equal(damageResult(t,11,"").points,11);
+ const {breathDamage}=await import("../scripts/monster-auto.mjs");m.damageRates.acid=25;
+ assert.equal(await breathDamage(a,t,17,true,async(_,actor,n)=>assert.equal(n,-2),"acid"),2);
+ console.log("Damage rates, legacy immunities, ammunition, critical, breath, AoE saves and undo OK");
+}
+
+{
+ delete game.combat;canvas.ready=false;
+ const settings={},values={turnWorld:"general",turnSink:4,turnLord:true};
+ game.settings={register:(_,key,config)=>settings[key]=config,get:(_,key)=>values[key]};
+ const {turnRows,registerTurning,turningRules,category}=await import("../scripts/turning.mjs");
+ registerTurning();assert.equal(settings.turnWorld.scope,"world");assert.equal(settings.turnWorld.default,"general");
+ assert.equal(turnRows(1)[0].need,"10");assert.equal(turningRules().penalty,0);
+ assert.equal(turnRows(8)[0].need,"D*");
+ const c=make("Cleric"),u=make("Skeleton"),z=make("Zombie");
+ c.system.identity.className="Cleric";c.system.identity.level=1;c.system.identity.alignment="LG";
+ for(const k of ["wisdom","intelligence","dexterity","strength","charisma"])c.system.abilities[k]={value:15,temporary:0};
+ for(const t of [u,z]){
+  t.type="npc";t.system.training.creature="Undead";t.system.training.hd=1;t.system.monster={turnAs:"",holyLoss:0};
+  t.testUserPermission=()=>true;
+ }
+ z.system.monster.turnAs="1";assert.equal(category(z,"auto"),1);
+ game.actors=[c,u,z];globalThis.fromUuid=async id=>game.actors.find(a=>a.uuid===id);
+ const act=async(...nums)=>{rolls.push(...nums);await play.dispatch(c,{name:"Turn undead",row:"auto"});assert.equal(rolls.length,0)};
+ const kind=t=>t.effects[0]?.getFlag(ns,"kind");
+ game.user.targets=[{actor:u,id:"u"},{actor:z,id:"z"}];
+ await act(10,4);assert.equal(kind(u),"turned");assert.equal(kind(z),undefined);await undo();
+ values.turnWorld="ravenloft";
+ assert.equal(turningRules().raven,false);assert.equal(turningRules().penalty,0);
+ values.ravenloftChecks=true;
+ assert.equal(turnRows(1)[0].need,"13");assert.equal(turnRows(7)[0].need,"1*");
+ assert.equal(turnRows(14)[12].need,"16");assert.equal(turningRules().penalty,6);
+ await act(18);assert.equal(kind(u),undefined);
+ await act(19,3);assert.equal(kind(u),"turned");assert.equal(kind(z),undefined);await undo();
+ values.turnLord=false;values.turnSink=0;c.system.identity.level=7;
+ foundry.applications.api.DialogV2.confirm=async()=>true;
+ await act(1,2);assert.equal(kind(u),"dead");assert.equal(kind(z),"turned");await undo();
+ foundry.applications.api.DialogV2.confirm=async()=>false;
+ z.system.monster.turnAs="immune";await act(1,3);assert.equal(kind(u),"turned");assert.equal(kind(z),undefined);await undo();
+ c.system.identity.className="Paladin";c.system.identity.level=3;
+ await act(12);assert.equal(kind(u),undefined);
+ const water={id:"flask",type:"equipment",system:{kind:"holy-water",quantity:2,equipped:false},async update(p){for(const [k,v] of Object.entries(p))set(this,k,v)}};
+ c.items=[water];c.items.get=id=>c.items.find(i=>i.id===id);
+ foundry.applications.api.DialogV2.prompt=async()=>["hit","splash"];
+ rolls.push(5);await play.dispatch(c,{name:"Holy water",flask:water.id});
+ assert.equal(water.system.quantity,1);assert.equal(u.system.resources.hitPoints.value,35);assert.equal(z.system.resources.hitPoints.value,38);
+ assert.equal(u.system.monster.holyLoss,5);assert.equal(z.system.monster.holyLoss,2);
+ await undo();assert.equal(u.system.monster.holyLoss,0);assert.equal(water.system.quantity,2);assert.equal(u.system.resources.hitPoints.value,40);
+ console.log("General and Ravenloft turning, mixed groups, stacked penalties, 1* escape, Paladin, immunity, holy water and undo OK");
+}
+
+{
+ const comp=await import("../scripts/companions.mjs"),{capture}=await import("../scripts/encounters.mjs");
+ const gm=game.user,owner={id:"p"},other={id:"q"};
+ const coll=(...v)=>{v.get=id=>v.find(i=>i.id===id);v.contents=v;return v};
+ game.users=coll(gm,owner,other);game.users.activeGM=gm;
+ let roster=[],serial=0;
+ game.settings={get:(_,key)=>key==="companionRoster"?structuredClone(roster):undefined,set:async(_,key,value)=>{assert.equal(key,"companionRoster");roster=structuredClone(value)}};
+ foundry.utils.randomID=()=>"ref"+(++serial);
+ game.time={worldTime:0};game.combat=null;game.user.targets=[];
+ const hero=make("Summoner"),wolf=make("Wolf");hero.id="m";hero.isOwner=true;
+ hero.testUserPermission=u=>u===owner||u===gm;
+ wolf.id="base";wolf.type="npc";wolf.getFlag=()=>null;wolf.system.monster={xp:50};wolf.system.training.hd=2;
+ wolf.prototypeToken={width:1,height:1};
+ wolf.toObject=()=>structuredClone({name:wolf.name,type:"npc",system:wolf.system,prototypeToken:wolf.prototypeToken});
+ game.actors=coll(hero,wolf);globalThis.fromUuid=async uuid=>game.actors.find(a=>a.uuid===uuid);
+ CONFIG.Actor={documentClass:{create:async data=>{
+  const id="a"+(++serial);
+  const a={...data,id,uuid:"Actor."+id,isOwner:true,getFlag:(n,k)=>data.flags[n]?.[k],unsetFlag:async(n,k)=>delete data.flags[n][k],effects:[],
+   testUserPermission:u=>u===gm||data.ownership[u.id]===3,
+   async getTokenDocument(raw){return {toObject:()=>({...raw})}},
+   async delete(){game.actors.splice(game.actors.indexOf(a),1)}};
+  game.actors.push(a);return a;
+ }}};
+ const origin={id:"origin",actor:hero,actorId:hero.id,x:300,y:300,width:1,height:1};
+ const scene={id:"scene",grid:{size:100},dimensions:{sceneX:0,sceneY:0,sceneWidth:1200,sceneHeight:1200},tokens:coll(origin),
+  async createEmbeddedDocuments(_,rows){return rows.map(data=>{
+   const t={...data,id:"t"+(++serial),parent:scene,getFlag:(n,k)=>data.flags[n][k],actor:game.actors.get(data.actorId),async delete(){scene.tokens.splice(scene.tokens.indexOf(t),1)}};
+   scene.tokens.push(t);return t;
+  })}};
+ origin.parent=scene;game.scenes=coll(scene);canvas.ready=true;canvas.scene=scene;canvas.tokens={placeables:[]};
+ ui.notifications.info=()=>{};
+ let choice={id:"base",name:"",share:true,join:false,count:2,rounds:3};
+ foundry.applications.api.DialogV2.prompt=async()=>choice;
+ foundry.applications.api.DialogV2.confirm=async()=>true;
+ const spell="Monster Summoning I";hero.system.magic.prepared=[spell];
+ play.connect((a,id)=>a.system.magic.prepared.includes(id)?{id,kind:"wizard",name:id,level:3}:null,async()=>false);
+ await play.dispatch(hero,{id:spell});
+ assert.equal(hero.system.magic.prepared.length,0);assert.equal(roster.length,2);assert.equal(scene.tokens.length,3);
+ assert.equal(new Set(scene.tokens.map(t=>t.x+","+t.y)).size,3);
+ const pet=game.actors.get(roster[0].id);
+ assert.equal(pet.system.training.summoned,"Yes");assert.equal(wolf.system.monster.xp,50);
+ assert.ok(comp.routineAllowed(pet,owner.id));assert.ok(!comp.routineAllowed(pet,other.id));
+ assert.equal(capture({id:"test",combatants:[{actor:pet,defeated:true}]}).foes.length,0);
+ await undo();assert.equal(roster.length,0);assert.equal(scene.tokens.length,1);assert.deepEqual(hero.system.magic.prepared,[spell]);
+ choice=null;await assert.rejects(play.dispatch(hero,{id:spell}),/Cancelled/);assert.deepEqual(hero.system.magic.prepared,[spell]);
+ choice={id:"base",name:"Fang",share:true,join:false,count:1,rounds:0};
+ await comp.companionAction(hero,"familiar");const id=roster[0].id;
+ await assert.rejects(comp.companionAction(hero,"familiar"),/existing familiar/);
+ const permanent=game.actors.get(id);permanent.system.resources.hitPoints.value=12;
+ await comp.companionAction(hero,"recall",id);assert.equal(scene.tokens.length,1);
+ await comp.companionAction(hero,"place",id);assert.equal(comp.companionView(hero).list[0].hp,12);
+ const battle=game.combat={id:"combat",round:3,started:true,scene,combatants:[],async createEmbeddedDocuments(_,rows){this.combatants.push(...rows);return rows}};
+ choice={...choice,rounds:2,join:true,share:false};await comp.companionAction(hero,"summon");
+ assert.equal(battle.combatants.length,1);assert.equal(roster.length,2);
+ game.user=owner;assert.equal(comp.companionView(hero).list.length,1);await assert.rejects(comp.companionAction(hero,"release",id),/GM/);game.user=gm;
+ battle.round=4;await comp.expireCompanions();assert.equal(roster.length,2);
+ battle.round=5;await comp.expireCompanions();assert.equal(roster.length,1);
+ game.combat=null;choice.join=false;await comp.companionAction(hero,"summon");
+ game.time.worldTime=120;await comp.expireCompanions();assert.equal(roster.length,1);
+ await comp.companionAction(hero,"release",id);assert.equal(game.actors.get(id),permanent);assert.equal(roster.length,0);
+ assert.equal(game.actors.get("base"),wolf);assert.equal(scene.tokens.length,1);
+ console.log("Summon casting, undo, cancellation, ownership, combat, XP exclusion, timers, familiar recall and release OK");
+}
+
+{
+ const env=await import("../scripts/environment.mjs");
+ assert.deepEqual([0,9,10,19,30,200,300].map(env.fallDice),[0,0,1,1,3,20,20]);
+ assert.deepEqual([env.airRounds(13),env.airRounds(13,true),env.airRounds(13,true,true),env.airRounds(1,true,true)],[5,3,2,1]);
+ const gm=game.user,hero=make("Swimmer"),foe=make("Troll");
+ game.users.activeGM=gm;game.combat=null;game.actors=[hero,foe];canvas.ready=false;
+ globalThis.fromUuid=async id=>game.actors.find(a=>a.uuid===id);
+ game.settings={get:(_,key)=>key==="coinWeight"?50:"specific"};
+ hero.system.resources.movement=12;hero.system.abilities.strength={value:14,temporary:0};
+ hero.system.proficiencies={nonweapon:[{name:"Swimming",rank:1}]};hero.isOwner=true;
+ const run=(cmd,v={})=>play.handleEnvironment(hero,cmd,v);
+ const view=()=>env.environmentView(hero),hp=a=>a.system.resources.hitPoints.value;
+ game.user={id:"P",isGM:false};rolls.push(14);await run("swim",{mod:-1});assert.match(msgs.at(-1).content,/succeeded/);
+ await assert.rejects(run("fall",{feet:20}),/GM/);game.user=gm;
+ await assert.rejects(run("acid",{dice:"1d6+@x"}),/1d6/);
+ rolls.push(11);await run("fall",{feet:32});assert.equal(formulas.at(-1),"3d6");assert.equal(hp(hero),29);await undo();assert.equal(hp(hero),40);
+ await run("drown",{exert:true,short:true});assert.equal(view().air.left,2);
+ assert.equal(view().water.vision,50);
+ await run("water",{depth:20,salt:true});assert.equal(view().air.left,2);assert.equal(view().water.vision,80);
+ await assert.rejects(run("burn",{dice:"1d4",rounds:2}),/Flames/);
+ await run("advance");await run("advance");rolls.push(12,12);
+ await run("advance");assert.equal(view().penalty,2);await run("advance");assert.equal(view().air.failed,true);
+ await run("fatal");assert.equal(view().air,undefined);assert.ok(hero.effects.some(e=>e.getFlag(ns,"kind")==="dead"));
+ await undo();assert.equal(view().air.failed,true);await run("rescue");assert.ok(!view().air);
+ assert.equal(view().water,null);
+ await run("suffocate");assert.equal(view().air.left,5);assert.equal(view().water,null);await run("rescue");
+ await run("drown",{aquatic:true,murk:true});assert.equal(view().water.vision,0);assert.ok(!view().air);
+ await run("water",{depth:10,exert:true});assert.equal(view().air.left,3);
+ await run("water",{breathing:true});assert.ok(!view().air);
+ await run("surface");assert.equal(view().water,null);
+ foe.type="npc";foe.system.monster={damageRates:{fire:50,acid:200,cold:0},regen:5,rout:"",tickRound:0,tickCombat:"",wasLow:false,holyLoss:0};
+ const burn=(cmd,v={})=>play.handleEnvironment(foe,cmd,v);
+ const combat=game.combat={id:"lava",started:true,round:1,combatants:[{actor:foe,id:"t",getFlag:()=>null}]};
+ combat.combatants[0].parent=combat;
+ rolls.push(9);await burn("oil");assert.equal(hp(foe),36);assert.equal(foe.system.training.exposureLoss,4);
+ await assert.rejects(burn("advance"),/automatically/);
+ combat.round=2;rolls.push(5);await hooks.updateCombat(combat,{round:2},{});
+ assert.equal(hp(foe),34);assert.equal(foe.system.training.exposureLoss,6);assert.ok(!env.environmentView(foe).fire);
+ await hooks.updateCombat(combat,{round:2},{});assert.equal(hp(foe),34);
+ rolls.push(3);await burn("acid",{dice:"1d6"});assert.equal(hp(foe),28);await undo();assert.equal(hp(foe),34);
+ rolls.push(5);await burn("cold",{dice:"1d6"});assert.equal(hp(foe),34);
+ rolls.push(3);await burn("heat",{dice:"1d6"});assert.equal(hp(foe),33);
+ rolls.push(4);await burn("burn",{dice:"1d6",rounds:3});assert.equal(hp(foe),31);
+ combat.round=3;rolls.push(2);await hooks.updateCombat(combat,{round:3},{});
+ assert.equal(hp(foe),30);assert.equal(env.environmentView(foe).fire.left,1);
+ await hooks.updateCombat(combat,{round:3},{});assert.equal(hp(foe),30);
+ await burn("extinguish");assert.equal(env.environmentView(foe).fire,undefined);
+ assert.equal(rolls.length,0);
+ console.log("Environment: falling, swimming, breath, rescue, death, oil, burning, acid, temperature, regeneration, permissions and undo OK");
 }

@@ -1,3 +1,4 @@
+import {waterBlock} from "./underwater.mjs";
 import {presets} from "./components.mjs";
 import {tracked,includeActor} from "./history.mjs";
 import {plan,findMember} from "./tactics.mjs";
@@ -40,14 +41,16 @@ function inSilence(a){
  return canvas.tokens.placeables.some(v=>v.center&&v.actor?.effects.some(e=>e.active&&e.getFlag(ns,"kind")===silence)&&
   Math.hypot(canvas.grid.measurePath([t.center,v.center]).distance,(t.document?.elevation??0)-(v.document?.elevation??0))*scale<=15.001);
 }
-export function castingBlock(a,req){
+export function castingBlock(a,req,name=""){
+ const water=waterBlock(a,name,req.components);
+ if(water)return water;
  if(req.components.includes("V")&&inSilence(a))return "Silence prevents verbal components.";
  if(req.components.includes("S")&&(a.system.magic.bound||a.effects.some(e=>e.active&&e.getFlag(ns,"grip"))))return "Free your hands for somatic components.";
  if(req.components.includes("M")&&a.system.magic.missingMaterials)return "Material components unavailable.";
  return "";
 }
 export function checkCasting(a,name,kind,id){
- const req=requirements(name,kind,id),reason=castingBlock(a,req);
+ const req=requirements(name,kind,id),reason=castingBlock(a,req,name);
  check(!reason,reason);
  return req;
 }

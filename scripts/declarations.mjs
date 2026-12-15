@@ -1,3 +1,7 @@
+import {mountId} from "./mounts.mjs";
+import {waterInitiative} from "./underwater.mjs";
+import {routineAllowed} from "./companions.mjs";
+import {elementalDice} from "./damage.mjs";
 import {breathPlan} from "./monster-auto.mjs";
 import {checkCasting,castingBlock,requirements} from "./casting.mjs";
 import {special} from "./maneuvers.mjs";
@@ -13,7 +17,13 @@ const state=b=>b?.started&&b.getFlag?.(ns,"roundState");
 const check=(v,msg)=>{if(!v)throw Error(msg)};
 const warn=e=>ui.notifications.warn(e.message);
 const times={"Dispel Magic":3,"Silence, 15' Radius":5,"Shout":4,"Fire Storm":7,"Power Word, Stun":1,"Glitterdust":2,"Hold Monster":5,"Ice Storm":4,"Burning Hands":1,"Cone of Cold":5,"Flame Strike":8,"Fear":4,"Magic Missile":1,"Shield":1,"Sleep":1,"Charm Person":1,"Invisibility":2,"Mirror Image":2,"Blur":2,"Haste":3,"Slow":3,"Fireball":3,"Lightning Bolt":3,"Cure Light Wounds":5,"Cure Serious Wounds":7,"Cure Critical Wounds":8,"Heal":9};
-const gear=a=>a.system.training.transformed?"natural":[worn(a,"weapon")?.id,worn(a,"ammo")?.id].join("/");
+function gear(a,x){
+ if(a.system.training.transformed)return "natural";
+ const main=worn(a,"weapon"),ammo=worn(a,"ammo"),off=x.technique==="dual"?a.items.get(x.offhand):null;
+ const ids=[main?.id,ammo?.id].join("/");
+ const parts=[main,main?.system.ammo?ammo:null,off].map(i=>elementalDice(i).map(d=>[d.key,d.formula]));
+ return parts.some(p=>p.length)?ids+JSON.stringify(parts):ids;
+}
 function member(a,b=game.combat){
  if(!state(b))return;
  const rows=b.combatants.filter(c=>c.actor?.uuid===a.uuid);
@@ -23,6 +33,11 @@ function member(a,b=game.combat){
 import {plan,stance,unable,movement,initiatives,manage,rollSurprise} from "./tactics.mjs";
 export {plan};
 export async function prepare(a,x,name){
+ if(["Turn undead","Holy water"].includes(name)&&game.combat?.started){
+  const c=member(a);
+  check(c&&state(game.combat)?.open,"Declare during the declaration phase.");
+  return {...x,declare:state(game.combat).key,time:0};
+ }
  if(name==="First Aid"&&game.combat?.started){
   const c=member(a);
   check(c&&state(game.combat)?.open,"Declare First Aid during the declaration phase with a combatant.");
@@ -56,6 +71,12 @@ export function route(a,x,tokens,name,author,resolve){
   breathPlan(a);
   check(!game.combat?.started||c&&s.open&&x.declare===s.key,"Declare breath before turns.");
  }
+ const divine=name==="Turn undead"||name==="Holy water";
+ if(divine){
+  check(!x.id&&tokens.length&&tokens.every(t=>t.actor.uuid!==a.uuid&&t.actor.system.training.creature==="Undead"),"Choose undead targets only.");
+  check(!game.combat?.started||c&&s.open&&x.declare===s.key,"Declare before turns.");
+  x={name,row:x.row,command:!!x.command,flask:x.flask,declare:x.declare,time:0};
+ }
  const move=special(a,x,tokens);
  if(move&&game.combat?.started&&["shield","parry","dual"].includes(x.technique))check(c&&s.open&&x.declare===s.key,"Declare this maneuver before turns.");
  if(move&&game.combat?.started&&!c)throw Error("Add the actor to this combat first.");
@@ -68,14 +89,14 @@ export function route(a,x,tokens,name,author,resolve){
  }
  check(!unable(c),"Cannot act while surprised or retreating.");
  if(x.routine){
-  check(name==="Attack"&&game.user.isGM&&game.user.id===author&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid&&!x.extra&&!x.charge&&!x.brace&&!x.pursuit,"GM: select one other token for the full attack.");
+  check(name==="Attack"&&routineAllowed(a,author)&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid&&!x.extra&&!x.charge&&!x.brace&&!x.pursuit,"GM: select one other token for the full attack.");
   sequence(a);
  }
  if(x.pursuit)check(name==="Attack"&&c&&!s.open&&game.users.get(author)?.isGM,"GM only during resolution.");
  if(x.charge||x.brace)check(name==="Attack"&&c&&s.open&&tokens.length===1&&!x.extra&&!a.system.training.bedDays,"Declare against one target before turns.");
  if(x.retreat)check(name==="Other"&&c&&s.open&&["Flee","Withdraw"].includes(x.retreat)&&!a.system.training.bedDays&&movement(a,x.retreat)>0,"Declare a valid retreat during declarations.");
  if(x.declare||x.turnKey)check(c&&(x.declare||x.turnKey)===s.key,"Round changed. Choose the action again.");
- if(c&&(x.id||name==="First Aid"||name==="Attack"||name==="Other")){
+ if(c&&(divine||x.id||name==="First Aid"||name==="Attack"||name==="Other")){
   check(gm(),"Use the active GM for combat.");
   check(!immobile(a)&&(!afraid(a)||name==="Other"),"Check active conditions.");
   if(s.open)return queue(async()=>{
@@ -98,14 +119,16 @@ export function route(a,x,tokens,name,author,resolve){
    if(x.retreat)x={...x,time:0,label:x.retreat+" · MV "+movement(a,x.retreat)+(x.retreat==="Flee"?" · free rear attacks":"")};
    const speed=move?move.speed:x.routine||x.breath?naturalSpeed(a):attack?Number(a.system.combat.weaponSpeed):x.time;
    check(Number.isInteger(speed)&&speed>=(other?-99:0)&&speed<=99,"Invalid speed or casting time.");
-   const mod=speed+Number(a.system.combat.initiativeModifier);
+   const melee=attack&&!x.breath&&(x.routine||!x.projectile&&!x.enchanted&&!["Bow","Crossbow","Thrown","Sling"].includes(worn(a,"weapon")?.system.category||x.weapon));
+   const water=waterInitiative(a,melee);
+   const mod=speed+Number(a.system.combat.initiativeModifier)+water;
    check(Number.isInteger(mod),"Invalid initiative modifier.");
    const roll=await new Roll("1d10 + ("+mod+")").evaluate();
-   const label=x.breath?"Breath - "+breathPlan(a).shape:x.counter?"Counterspell":move?move.label:name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?"Charge MV "+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
-   const data={key:s.key,round:b.round,status:"pending",x,author,label,gear:x.breath?JSON.stringify(breathPlan(a)):x.routine?JSON.stringify(sequence(a)):attack?gear(a):null,
+   const label=x.breath?"Breath - "+breathPlan(a).shape:x.counter?"Counterspell":move?move.label:name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?(mountId(a)?"Mounted charge MV ":"Charge MV ")+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
+   const data={mount:x.charge?mountId(a):null,key:s.key,round:b.round,status:"pending",x,author,label,gear:x.breath?JSON.stringify(breathPlan(a)):x.routine?JSON.stringify(sequence(a)):attack?gear(a,x):null,
     shieldId:move?.shield,targets:tokens.map(t=>[t.id,t.actor.uuid]),speed,mod,total:roll.total};
    await c.update({initiative:roll.total,[path]:JSON.stringify(data)},{turnEvents:false});
-   return roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML("Initiative · "+label),
+   return roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML("Initiative · "+label+(water?" - Underwater +4":"")),
     ...(c.hidden?{whisper:[game.user.id]}:{})});
   });
   check(!x.declare&&name!=="Other","Declarations closed.");
@@ -142,12 +165,13 @@ export async function execute(b,resolve){
   const user=game.users.get(p.author);
   check(user&&a.testUserPermission(user,"OWNER"),"Declaration owner changed.");
   if(p.x.id){
-   const reason=castingBlock(a,requirements(p.x.counter?"Dispel Magic":p.label,String(p.x.id).split(".")[0],p.x.id));
+   const reason=castingBlock(a,requirements(p.x.counter?"Dispel Magic":p.label,String(p.x.id).split(".")[0],p.x.id),p.label);
    if(reason){await interrupt(a);return ChatMessage.create({content:foundry.utils.escapeHTML(reason)})}
   }
   if(p.x.technique==="shield")check(worn(a,"shield")?.id===p.shieldId,"Restore the declared shield.");
   check(!p.x.routine||naturalSpeed(a)===p.speed,"Restore declared size or clear this action.");
-  check(p.gear===null||(p.x.breath?JSON.stringify(breathPlan(a)):p.x.routine?JSON.stringify(sequence(a)):gear(a))===p.gear,"Restore declared equipment or clear this action.");
+  if(p.x.charge&&p.mount!==undefined)check(p.mount===mountId(a),"Mount changed. Declare charge again.");
+  check(p.gear===null||(p.x.breath?JSON.stringify(breathPlan(a)):p.x.routine?JSON.stringify(sequence(a)):gear(a,p.x))===p.gear,"Restore declared equipment or clear this action.");
   check(!immobile(a)&&(!afraid(a)||p.x.name==="Other"),"Unable to act. Clear or retry after recovery.");
   acting=c;
   try{

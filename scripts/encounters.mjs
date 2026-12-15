@@ -1,3 +1,4 @@
+import {isCompanion} from "./companions.mjs";
 import {grantXP} from "./careers.mjs";
 import {isMonster,monsterView} from "./monster.mjs";
 import {queue} from "./queue.mjs";
@@ -30,7 +31,7 @@ export function capture(b,prior){
  for(const c of b.combatants){
   const a=c.actor;
   if(a?.type==="character"){players.add(a.id);continue}
-  if(!isMonster(a))continue;
+  if(!isMonster(a)||isCompanion(a))continue;
   const id=c.tokenId||c.token?.id||c.id;
   const row={id,name:c.name||a.name,xp:monsterView(a).award,down:fallen(c)};
   foes.set(id,row);

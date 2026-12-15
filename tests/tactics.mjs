@@ -15,7 +15,7 @@ globalThis.foundry={utils:{escapeHTML:String},applications:{api:{DialogV2:{promp
 globalThis.Roll=class{constructor(formula){this.formula=formula}async evaluate(){this.total=rolls.shift();return this}async toMessage(m){messages.push(m)}};
 const groups=[{c:a,side:"A",mod:0},{c:b,side:"A",mod:0},{c,side:"B",mod:0}];
 assert.deepEqual(surpriseResults(groups,{A:1,B:1}).map(x=>x.surprised),[false,false,false]);
-choices.push(groups);rolls.push(3,8);await rollSurprise(battle);
+choices.push(groups);rolls.push(3,8,14);await rollSurprise(battle);assert.match(messages.at(-2).flavor,/14 ft/);
 assert.ok(unable(a));assert.equal(stance(b),"");assert.ok(bonuses(c,a,{},false).deny);
 battle.round++;phase.key="r2";assert.equal(stance(a),"");
 choices.push({kind:"test",mod:1});rolls.push(11);await manage(a);

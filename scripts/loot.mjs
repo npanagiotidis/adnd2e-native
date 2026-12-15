@@ -1,3 +1,4 @@
+import {lampInUse} from "./lights.mjs";
 import {onGround,inventory} from "./load.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native",keys=["pp","gp","ep","sp","cp"];
@@ -11,8 +12,8 @@ export const water={name:"Day Water",type:"equipment",system:{kind:"day-water",q
 export const drinks=a=>a.items.filter(i=>i.type==="equipment"&&!i.system.capacity&&i.system.quantity>0&&!onGround(a,i)&&
  (i.system.kind==="day-water"||i.system.kind!=="day-ration"&&/^(?:day water|daily water|water|water ration[s]?)$/i.test(i.name.trim())));
 export const countWater=a=>drinks(a).reduce((n,i)=>n+i.system.quantity,0);
-const vault=()=>game.actors.contents.find(a=>a.type==="npc"&&a.getFlag(ns,"partyVault")===true);
-async function chest(){
+export const vault=()=>game.actors.contents.find(a=>a.type==="npc"&&a.getFlag(ns,"partyVault")===true);
+export async function chest(){
  gm();
  return vault()??await CONFIG.Actor.documentClass.create({name:"Party Inventory",type:"npc",img:"icons/svg/chest.svg",ownership:{default:0},flags:{[ns]:{partyVault:true}}},{renderSheet:false});
 }
@@ -74,7 +75,7 @@ export async function coins(from,targets,values){
  return sum(shares)+(targets.length>1?" each":"")+(sum(left)!=="0"?" · remainder "+sum(left):"");
 }
 export function transferable(a,i){
- return !!i&&["equipment","armor","weapon"].includes(i.type)&&!i.system.equipped&&!onGround(a,i)&&i.system.quantity>0&&
+ return !!i&&!lampInUse(i)&&["equipment","armor","weapon"].includes(i.type)&&!i.system.equipped&&!onGround(a,i)&&i.system.quantity>0&&
   !a.items.some(other=>other.system.bag===i.id);
 }
 export async function moveItem(from,targets,id,n){
@@ -82,6 +83,7 @@ export async function moveItem(from,targets,id,n){
  const item=from.items.get(id);
  check(transferable(from,item),"Unequip the item, pick it up or empty its container first.");
  const original=item.system.quantity;
+ check(!(item.system.chargeMax||item.system.cursed)||original===1,"Transfer one magic item at a time.");
  check(n<=original,"Not enough items.");
  const {each,total}=split(from,targets,n);
  check(each>0,"Not enough items for one per recipient.");
@@ -111,9 +113,10 @@ export async function moveItem(from,targets,id,n){
  }
  return item.name+" × "+each+(targets.length>1?" each":"")+" · "+(original-total)+" left";
 }
-export function lootHTML(members){
+export function lootHTML(members,extra=""){
  const options=members.map(({actor:a},i)=>`<option value="${i}">${esc(a.name)}</option>`).join("");
  return `<section class="party-loot" hidden>
+ ${extra}
  <div class="loot-line"><strong>Party Inventory</strong><span data-weight></span><button type="button" data-loot="open">Open chest sheet</button></div>
  <div class="loot-money">${keys.map(k=>`<label>${k.toUpperCase()} <b data-balance="${k}">0</b><input type="number" min="0" step="1" placeholder="0" data-coin="${k}"></label>`).join("")}</div>
  <div class="party-actions"><button type="button" data-loot="add">Add loot</button><button type="button" data-loot="spend">Spend</button><button type="button" data-loot="deposit">Deposit from member</button><button type="button" data-fill>Fill balances</button><button type="button" data-loot="pay">Distribute coins</button></div>

@@ -1,3 +1,5 @@
+import {bound} from "./magic-items.mjs";
+import {deal} from "./damage.mjs";
 import {battlefield,provokeAction} from "./battlefield.mjs";
 import {score,physical,dexterity,defense} from "./abilities.mjs";
 import {parryBonus,worn,effectiveSpeed,equipmentAC,validDamage} from "./items.mjs";
@@ -123,6 +125,7 @@ export async function resolveSpecial(a,x,tokens,schedule,{grant,adjust,dice,say,
   if(l.n===1)await resolveFumble(a,w,false);
   const r=await contestRoll(b,"Resist disarm",need(b,foe.system.twoHands?8:4,foe));
   if(opposed(l,r)!=="win")return tell("Weapon retained");
+  if(bound(foe))return tell("Weapon stays bound");
   await relocate(b,foe.id,"ground");
   return tell(foe.name+" dropped to Ground");
  }
@@ -151,7 +154,7 @@ export async function resolveSpecial(a,x,tokens,schedule,{grant,adjust,dice,say,
   const outcome=opposed(left,right);
   if(k==="lock"&&outcome==="lose"){
    await unbind(a,b);
-   await adjust(b,a,-Math.max(1,await dice(b,"1d2","Counter")+physical(b,"Melee").damage));
+   await deal(b,a,Math.max(1,await dice(b,"1d2","Counter")+physical(b,"Melee").damage),"B",adjust);
    return tell("Defender breaks free");
   }
   if(outcome!=="win")return tell(k==="grapple"?"No hold":"Hold unchanged");
@@ -161,7 +164,7 @@ export async function resolveSpecial(a,x,tokens,schedule,{grant,adjust,dice,say,
   await unbind(a,b);return tell("Free");
  }
  const amount=Math.max(1,await dice(a,"1d2",label)+physical(a,"Melee").damage);
- await adjust(a,b,-amount);
+ await deal(a,b,amount,"B",adjust);
  if(b.system.resources.hitPoints.value<=0){await unbind(a,b);return tell("Target down. Hold ended.")}
  await bind(a,b,k==="lock",grant);
  return tell((k==="lock"?"Locked. GM resolves special lock effects.":"Held.")+" Both at MV 0.");

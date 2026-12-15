@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import {registerLights,requestLight,lightData,lightView,settleLights,fuelMinutes,lampInUse,supply} from "../scripts/lights.mjs";
+import {distanceFormula} from "../scripts/tactics.mjs";
+import {sightRange} from "../scripts/core.mjs";
+import {transferable} from "../scripts/loot.mjs";
+import {relocate} from "../scripts/load.mjs";
+const gm={id:"gm",isGM:true},p={id:"p",viewedScene:"scene",active:true},hooks={},chat=[],settings={};
+const list=(...rows)=>{rows.get=id=>rows.find(r=>r.id===id);rows.contents=rows;return rows};
+const hero={name:"Vera",uuid:"Actor.vera",isOwner:true,items:list(),testUserPermission:u=>u===p};
+function item(kind,n=1){
+ const flags={},i={id:kind,parent:hero,type:"equipment",system:{quantity:n,kind},getFlag:(_,k)=>flags[k],async update(patch){
+  for(const [k,v] of Object.entries(patch))if(k.startsWith("flags."))flags[k.split(".").at(-1)]=v;else this.system[k.slice(7)]=v;
+ }};
+ hero.items.push(i);return i;
+}
+const old={color:null,bright:4,dim:8,angle:360,alpha:.5},flags={};
+const scene={id:"scene",grid:{units:"ft"}};
+const t={name:"Vera",id:"t",parent:scene,actor:hero,_source:{light:{...old}},getFlag:(_,k)=>flags[k],async update(patch){
+ if(t.fail)throw Error("Update failed");
+ Object.assign(this._source.light,patch.light);
+ flags.portableLight=patch["flags.adnd2e-native.portableLight"];
+}};
+scene.tokens=list(t);const users=list(gm,p);users.activeGM=gm;
+globalThis.game={user:gm,users,scenes:list(scene),time:{worldTime:0},settings:{get:(_,k)=>settings[k],register:(_,k,v)=>settings[k]=v.default}};
+globalThis.canvas={ready:true,scene};let serial=0;
+globalThis.foundry={utils:{randomID:()=>String(++serial),escapeHTML:String}};
+globalThis.ChatMessage={getSpeaker:()=>({}),create:async m=>chat.push(m)};
+globalThis.Hooks={on:(k,f)=>hooks[k]=f};
+globalThis.ui={notifications:{warn:m=>{throw Error(m)}}};
+registerLights();
+const torch=item("torch",2),lamp=item("hooded"),oil=item("lamp-oil",2),bull=item("bullseye"),beacon=item("beacon");
+const start=i=>requestLight(hero,i.id),off=()=>requestLight(hero,null,scene.id,t.id);
+assert.equal(supply(hero).oil,2);
+assert.equal(lightData("torch","m").bright,4.57);assert.equal(lightData("bullseye","yd").bright,20);
+assert.throws(()=>lightData("torch","unknown"));
+t.fail=true;await assert.rejects(start(torch),/failed/);assert.equal(torch.system.quantity,2);t.fail=false;
+await start(torch);assert.equal(t._source.light.bright,15);assert.equal(torch.system.quantity,1);
+await assert.rejects(start(lamp),/Extinguish/);
+game.time.worldTime=1799;await settleLights();assert.equal(lightView(hero)[0].minutes,1);
+game.time.worldTime=1800;await settleLights();assert.deepEqual(t._source.light,old);
+oil.system.bag="bag";await assert.rejects(start(lamp),/Unpack/);oil.system.bag="";
+await start(lamp);assert.equal(t._source.light.bright,30);assert.equal(oil.system.quantity,1);assert.ok(lampInUse(lamp));assert.ok(!transferable(hero,lamp));
+await assert.rejects(relocate(hero,lamp.id,"ground"),/Extinguish/);
+game.time.worldTime+=600;await off();assert.equal(fuelMinutes(lamp),110);
+await start(lamp);assert.equal(oil.system.quantity,1);assert.equal(fuelMinutes(lamp),0);
+t._source.light.color="#abc123";game.time.worldTime+=6600;await settleLights();
+assert.equal(t._source.light.color,"#abc123");assert.equal(lightView(hero).length,0);
+settings.lampHours="equipment";await start(bull);assert.equal(lightView(hero)[0].minutes,360);
+assert.equal(t._source.light.angle,19);assert.equal(oil.system.quantity,0);await off();
+await assert.rejects(start(beacon),/Unpack/);
+game.user=p;await start(torch);const req=chat.at(-1),msg={author:p,getFlag:(n,k)=>req.flags[n][k]};
+game.user=gm;await hooks.createChatMessage(msg,{},gm.id);assert.equal(torch.system.quantity,1);
+await hooks.createChatMessage(msg,{},p.id);assert.equal(torch.system.quantity,0);
+await off();assert.equal(lightView(hero).length,0);
+assert.deepEqual(["night","fog","jungle","forest","brush","grass"].map(k=>distanceFormula(k,0)),["","6d6","1d10 * 10","2d6 * 10","2d12 * 10","5d10 * 10"]);
+assert.equal(distanceFormula("grass",1),"4d6");assert.equal(distanceFormula("night",2),"3d6");
+assert.equal(sightRange("Elf"),60);assert.equal(sightRange("Human"),0);assert.equal(sightRange("Halfling",30),30);
+console.log("Light timers, ownership, fuel, restoration, units, equipment locks, distance and racial vision OK");

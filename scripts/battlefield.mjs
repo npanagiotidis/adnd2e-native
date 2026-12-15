@@ -1,3 +1,5 @@
+import {outdoorWeather} from "./weather.mjs";
+import {sightCheck,waterView} from "./underwater.mjs";
 import {worn} from "./items.mjs";
 import {plan,findMember,unable} from "./tactics.mjs";
 import {immobile,afraid} from "./conditions.mjs";
@@ -95,18 +97,43 @@ export async function missileTarget(a,t,x){
  await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:esc("Firing into melee - aimed at "+target.name+" / actual target "+actual.name)});
  return actual.object??actual;
 }
-export function battlefield(a,t,x,gear,ammo,projectile,at){
+export function checkWaterTarget(a,t){
+ const w=waterView(a);
+ if(!w||!t||t.actor===a)return;
+ const source=globalThis.canvas?.ready&&sourceToken(a),scale=source&&feetPerUnit();
+ sightCheck(w,scale?distanceFeet(point(source),point(t),scale):null);
+}
+export function battlefield(a,t,x,gear,ammo,projectile,at,water=null){
  let hit=0,rear=!!x.rear,ignoreShield=!!x.ignoreShield;
  const parts=[];
  const add=(name,n)=>{parts.push(name+(n?" "+(n>0?"+":"")+n:""));hit+=n};
- if(!enabled("battlefield")||!t?.actor)return {hit,label:""};
- const source=canvas.ready&&sourceToken(a),scale=source&&feetPerUnit();
+ const tactical=enabled("battlefield");
+ const weather=outdoorWeather(projectile,water);
+ if(weather&&(weather.hit||weather.visibility))add(weather.type+" / "+weather.wind+" wind",weather.hit);
+ const partial=()=>({hit,label:parts.length?parts.join(" / ")+" - ":"",rear,ignoreShield,denyDex:x.denyDex});
+ if(!t?.actor||(!tactical&&!water&&!weather?.visibility)){
+  if(weather?.visibility)parts.push("Check visibility manually ("+weather.visibility+" ft)");
+  return partial();
+ }
+ const source=globalThis.canvas?.ready&&sourceToken(a),scale=source&&feetPerUnit();
  const p=at?.p??(source&&point(source)),q=at?.q??(source&&point(t));
  const d=scale&&p&&q?distanceFeet(p,q,scale):null;
+ sightCheck(water,d);
+ if(weather?.visibility){
+  if(Number.isFinite(d))requireThat(d<=weather.visibility+0.001,weather.type+" limits visibility to "+weather.visibility+" ft.");
+  else parts.push("Check visibility manually ("+weather.visibility+" ft)");
+ }
+ if(!tactical){
+  if(water?.halfRange&&Number.isFinite(d)){
+   const band=rangeBand(gear,ammo,d,(game.settings.get(ns,"rangeScale")==="indoor"?10:30)*0.5);
+   if(band)add(band.label,band.mod);
+  }
+  return partial();
+ }
  if(d!=null&&Number.isFinite(d)){
   parts.push(Math.round(d*10)/10+" ft");
   if(projectile){
-   const band=rangeBand(gear,ammo,d,game.settings.get(ns,"rangeScale")==="indoor"?10:30);
+   const band=rangeBand(gear,ammo,d,(game.settings.get(ns,"rangeScale")==="indoor"?10:30)*(water?.halfRange?0.5:1));
    if(band)add(band.label,band.mod);else parts.push("Check range manually");
   }else if(!at){
    const reach=reachOf(gear,a);
@@ -173,7 +200,7 @@ async function moved(d,change,options){
  if(!canvas.ready||d.parent?.id!==canvas.scene.id||!["x","y","elevation","rotation"].some(k=>k in change))return;
  const old=previous.get(d.id),now=point(d);
  previous.set(d.id,now);
- if(!old||!activeScene()||options?.teleport||!d.actor||!findMember(d.actor))return;
+ if(!old||!activeScene()||options?.mountSync||options?.teleport||!d.actor||!findMember(d.actor))return;
  const withdraw=plan(findMember(d.actor))?.x?.retreat==="Withdraw";
  for(const t of tokens()){
   if(!eligible(t,d))continue;

@@ -111,3 +111,10 @@ export function totals(items){
  }
  return {weight:+weight.toFixed(2),gp:+(price/100).toFixed(3)};
 }
+
+add("Holy water (flask)","equipment",2500,1,{kind:"holy-water",quantity:1});
+
+for(const [name,kind,price,weight] of [
+ ["Torch","torch",1,1],["Hooded lantern","hooded",700,2],["Bullseye lantern","bullseye",1200,3],
+ ["Beacon lantern","beacon",15000,50],["Lamp oil (flask)","lamp-oil",6,1]
+])add(name,"equipment",price,weight,{kind,quantity:1});

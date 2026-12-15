@@ -1,3 +1,5 @@
+import {privateSkill,sheetSkill} from "./searches.mjs";
+import {turnRows,turningRules,commandMode} from "./turning.mjs";
 import {classLevel} from "./core.mjs";
 import {worn} from "./items.mjs";
 import {levelGuide,family,races,sightRange,innateMR} from "./core.mjs";
@@ -51,13 +53,6 @@ const skillNames=["Pick pockets","Open locks","Find / remove traps","Move silent
 const racial={Elf:[5,-5,0,5,10,5],Dwarf:[0,10,15,0,0,0,-10,-5],Gnome:[0,5,10,5,5,10,-15],"Half-Elf":[10,0,0,0,5],Halfling:[5,5,5,10,15,5,-15,-5]};
 const dexMods={9:[-15,-10,-10,-20,-10],10:[-10,-5,-10,-15,-5],11:[-5,0,-5,-10],12:[0,0,0,-5],16:[0,5],17:[5,10,0,5,5],18:[10,15,5,10,10],19:[15,20,10,15,15]};
 const armorMods={"Leather":[],"None":[5,0,0,10,5,0,10],"Elven chain":[-20,-5,-5,-10,-10,-5,-20],"Padded / studded":[-30,-10,-10,-20,-20,-10,-30],"Chain (Bard)":[-25,-10,-10,-15,-15,-10,-25,-5],"Heavier":[]};
-const turnNames=["Skeleton / 1 HD","Zombie","Ghoul / 2 HD","Shadow / 3–4 HD","Wight / 5 HD","Ghast","Wraith / 6 HD","Mummy / 7 HD","Spectre / 8 HD","Vampire / 9 HD","Ghost / 10 HD","Lich / 11+ HD","Special"];
-const turnTable=[
- "10 7 4 T T D D D* D* D* D* D*","13 10 7 4 T T D D D* D* D* D*","16 13 10 7 4 T T D D D* D* D*",
- "19 16 13 10 7 4 T T D D D* D*","20 19 16 13 10 7 4 T T D D D*","- 20 19 16 13 10 7 4 T T D D",
- "- - 20 19 16 13 10 7 4 T T D","- - - 20 19 16 13 10 7 4 T T","- - - - 20 19 16 13 10 7 4 T",
- "- - - - - 20 19 16 13 10 7 4","- - - - - - 20 19 16 13 10 7","- - - - - - - 20 19 16 13 10","- - - - - - - - 20 19 16 13"
-];
 const casting={
  Abjurer:"Abjuration / Alteration, Illusion",Conjurer:"Conjuration / Greater Divination, Invocation",
  Diviner:"Greater Divination / Conjuration",Enchanter:"Enchantment / Invocation, Necromancy",
@@ -191,8 +186,8 @@ export function features(a){
  }
  if((has("Thief")||has("Bard"))&&classLevel(a,"rogue")>=10)check("Read scroll without mishap",has("Bard")?85:75);
  const turn=has("Cleric")?classLevel(a,"Cleric"):has("Paladin")?classLevel(a,"Paladin")-2:0;
- const col=turn>=14?11:turn>=12?10:turn>=10?9:turn-1;
- const turning=turn>0?turnNames.map((name,i)=>({name,need:turnTable[i].split(" ")[col]})):[];
+ const turnRules=turningRules(),turning=turnRows(turn,turnRules);
+ const mayCommand=turnRules.raven&&has("Cleric")&&!/[GE]$/.test(a.system.identity.alignment);
  const thief=has("Thief"),bard=has("Bard"),ranger=has("Ranger");
  const skillLevel=classLevel(a,thief||bard?"rogue":"Ranger");
  const budget=thief?60+30*(skillLevel-1):bard?20+15*(skillLevel-1):0;
@@ -203,14 +198,16 @@ export function features(a){
    [null,null,null,[15,21,27,33,40,47,55,62,70,78,86,94,99][Math.min(12,skillLevel-1)],[10,15,20,25,31,37,43,49,56,63,70,77,85,93,99][Math.min(14,skillLevel-1)]];
   base.forEach((v,i)=>{
    if(v==null)return;
-   const points=budget?t["p"+i]:0;spent+=points;
-   const value=v+points+(racial[race]?.[i]??0)+(dexMods[Math.min(19,stat("dexterity"))]?.[i]??0)+(armorMods[armor]?.[i]??0);
-   const blocked=(thief&&!!worn(a,"shield"))||(armor==="Chain (Bard)"&&!bard)||armor==="Heavier"||(ranger&&["Elven chain","Chain (Bard)"].includes(armor))||(thief&&i===7&&skillLevel<4);
+   const points=budget?(t["p"+i]??0):0;spent+=points;
+   const raceMod=racial[race]?.[i]??0,dexMod=dexMods[Math.max(9,Math.min(19,stat("dexterity")))]?.[i]??0,armorMod=armorMods[armor]?.[i]??0;
+   const value=v+points+raceMod+dexMod+armorMod;
+   const blocked=thief&&worn(a,"shield")?"Shield equipped":(armor==="Chain (Bard)"&&!bard)||armor==="Heavier"||(ranger&&["Elven chain","Chain (Bard)"].includes(armor))?"Armor restriction":thief&&i===7&&skillLevel<4?"Requires Thief level 4":"";
+   const detail="Base "+v+" / Points "+points+" / "+race+" "+raceMod+" / DEX "+dexMod+" / "+armor+" "+armorMod;
    const goal=blocked?0:Math.min(ranger?99:95,Math.max(0,value));
-   skills.push({i,name:skillNames[i],points,goal,alloc:!!budget,max:thief?30+15*(skillLevel-1):budget});
+   skills.push({i,detail,blocked,trap:i===2,privateRoll:privateSkill(i),name:skillNames[i],points,goal,alloc:!!budget,max:thief?30+15*(skillLevel-1):budget});
   });
  }
- return {fighter:className==="Fighter",psion,maxPSP,raceNotes,notes,checks,daily,turning,turn,skills,budget,spent,ranger,thief,bard,druid:has("Druid"),kinds,
+ return {fighter:className==="Fighter",psion,maxPSP,raceNotes,notes,checks,daily,turning,turn,turnRules,mayCommand,skills,budget,spent,ranger,thief,bard,druid:has("Druid"),kinds,
   armor:Object.keys(armorMods).filter(k=>k!=="Chain (Bard)"||bard).map(k=>({name:k,selected:armor===k})),
   enemy:kinds.map(k=>({name:k,selected:t.enemy===k})),creature:kinds.map(k=>({name:k,selected:t.creature===k}))};
 }
@@ -237,22 +234,24 @@ export async function activate(a,cmd,arg){
   return report(a,await new Roll(String(base)+" * "+multiplier+" + ("+add+")").evaluate(),cmd==="backDamage"?"Backstab · base ×"+multiplier:"Specialized melee damage · +2");
  }
  if(cmd==="turn"){
-  const row=f.turning[arg];
+  const row=f.turning[arg?.row??arg];
   if(!row||row.need==="-")throw Error("This creature is beyond your turning level.");
-  const evil=a.system.identity.alignment.endsWith("E");
-  const task=(evil?"Command":"Turn")+" · "+row.name;
-  if(Number(row.need)){
+  const evil=commandMode(a,arg?.command,row),need=parseInt(row.need,10);
+  const task=row.world+" - "+(evil?"Command":"Turn")+" - "+row.name;
+  if(need){
    const r=await new Roll("1d20").evaluate();
-   await report(a,r,task+" · need "+row.need+(r.total>=Number(row.need)?" · Success":" · Failed"));
-   if(r.total<Number(row.need))return;
+   const ok=r.total-row.penalty>=need;
+   await report(a,r,task+" - penalty "+row.penalty+" - need "+row.need+(ok?" - Success":" - Failed"));
+   if(!ok)return;
   }
   const destroy=row.need.startsWith("D")&&!evil;
-  await report(a,await new Roll("2d6").evaluate(),destroy?"Destroy · "+row.name:task);
+  await report(a,await new Roll("2d6").evaluate(),row.need==="1*"&&!evil?task+" - destroy only if unable to escape":destroy?"Destroy · "+row.name:task);
   if(row.need==="D*"&&!evil)await report(a,await new Roll("2d4").evaluate(),"Additionally turned · "+row.name);
   return;
  }
- const entry=(cmd==="skill"?f.skills:f.checks)[arg];
- if(!entry?.goal||f.spent>f.budget&&cmd==="skill")throw Error("Check skill availability and allocated points.");
+ if(cmd==="skill")return sheetSkill(a,features,arg);
+ const entry=f.checks[arg];
+ if(!entry?.goal)throw Error("Check skill availability and allocated points.");
  const roll=await new Roll(entry.formula??"1d100").evaluate();
  await report(a,roll,entry.name+" ≤ "+entry.goal+(roll.total<=entry.goal?" · Success":" · Failure"));
 }

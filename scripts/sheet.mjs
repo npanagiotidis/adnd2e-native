@@ -1,4 +1,12 @@
-import {monsterControl} from "./play.mjs";
+import {openShop} from "./shops.mjs";
+import {mountView} from "./mounts.mjs";
+import {askForSearch,sheetSkill} from "./searches.mjs";
+import {requestLight,lightView} from "./lights.mjs";
+import {environmentView} from "./environment.mjs";
+import {companionView,companionAction} from "./companions.mjs";
+import {magicAction} from "./magic-items.mjs";
+import {ratePatch,rateRows,types as damageTypes} from "./damage.mjs";
+import {handleMount,handleEnvironment,monsterControl} from "./play.mjs";
 import {activeSpells,dismiss} from "./casting.mjs";
 import {battlefieldView} from "./battlefield.mjs";
 import {maneuverView} from "./maneuvers.mjs";
@@ -18,7 +26,7 @@ import {conditionRows,conditions} from "./conditions.mjs";
 import {setSheetHP,conditionAction,connect,dispatch,actionLocal,playView,blocked} from "./play.mjs";
 import {family,sightRange,innateMR} from "./core.mjs";
 import {visionEffect,rollLineage,features,activate} from "./traits.mjs";
-import {magicView,spellAction,preparedSpell} from "./magic.mjs";
+import {magicView,spellAction,preparedSpell,trimDrainedSpells} from "./magic.mjs";
 import {stats,saves,alignments,races,raceIssue,options,progression,ancestry} from "./core.mjs";
 const {api,sheets}=foundry.applications;
 const warn=msg=>ui.notifications.warn(msg);
@@ -80,7 +88,7 @@ async function saving(a,k,bonus=0,nonmagical=false){
  await post(a,roll,(poison?"Poison":saveNames[saves.indexOf(k)])+" save ≥ "+target+" • "+(ok?"Saved":"Failed"));
  return ok;
 }
-connect(preparedSpell,saving,(a,k,mod)=>({target:a.system.combat.saves[k==="poison"?"paralyzation":k],bonus:mod+(a.system.training.save??0)+saveBonus(a,k)}));
+connect(preparedSpell,saving,(a,k,mod)=>({target:a.system.combat.saves[k==="poison"?"paralyzation":k],bonus:mod+(a.system.training.save??0)+saveBonus(a,k)}),trimDrainedSpells);
 async function choose(a,key,value){
  const base=a.toObject().system;
  const id=base.identity;
@@ -148,9 +156,10 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
   return {...ctx,s,base,career:career(a),advance:advancement(a),shield:worn(a,"shield")?.name,ammo:worn(a,"ammo")?.name,
    bodies:bodies.map(name=>({name,selected:name===s.training.criticalBody})),
    sizes:["T","S","M","L","H","G"].map(name=>({name,selected:name===s.training.size})),
-   load:rules(a),npc:a.type==="npc",catalog:catalog.map(({name,type,system:v},index)=>({index,label:name+(v.quantity?" × "+v.quantity:"")+" · "+v.price*(v.quantity??1)/100+" gp"+(v.damageRoll?" · "+v.damageRoll+" / "+v.damageLarge:type==="armor"?" · "+(v.shield?"shield +":"AC ")+v.armorValue:"")})).sort((a,b)=>a.label.localeCompare(b.label)),
+   shopGM:game.user.isGM&&!a.isToken&&!a.hasPlayerOwner&&!a.getFlag?.("adnd2e-native","partyVault"),load:rules(a),npc:a.type==="npc",catalog:catalog.map(({name,type,system:v},index)=>({index,label:name+(v.quantity?" × "+v.quantity:"")+" · "+v.price*(v.quantity??1)/100+" gp"+(v.damageRoll?" · "+v.damageRoll+" / "+v.damageLarge:type==="armor"?" · "+(v.shield?"shield +":"AC ")+v.armorValue:"")})).sort((a,b)=>a.label.localeCompare(b.label)),
    battlefield:battlefieldView(),activeSpells:activeSpells(a),moves:maneuverView(a),prof:proficiencyView(a),ab:abilityView(a),wornAC:equipmentAC(a),weapon:worn(a,"weapon")?.name,armor:worn(a,"armor")?.name,feat:features(a),play:playView(a),summoned:s.training.summoned==="Yes",magic:magicView(a),bookOpen:this.bookOpen,person:a.name,portrait:a.img,editable:this.isEditable,
-   monster,pages:(monster?["Monster",...tabs]:tabs).map(name=>({name,current:this.page===name})),
+   damageTypes:Object.entries(damageTypes).map(([key,label])=>({key,label,selected:key===s.monster?.breathType})),damageRates:monster?rateRows(s.monster):[],
+   monster,pages:(monster?["Monster",...tabs]:a.type==="character"?[...tabs.slice(0,5),"Companions",...tabs.slice(5)]:tabs).map(name=>({name,current:this.page===name})),
    races:Object.keys(races).map(n=>select(n,raceIssue(base.abilities,n))),
    classes:options(base.abilities,id.race,id.alignment).map(c=>({...select(c.name,c.issue),limit:c.limit})),
    aligns:alignments.map(n=>select(n)),
@@ -159,7 +168,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    actions:r?.system.actions,traits:r?.system.rules,elf:r?.name==="Elf",
    prone:a.statuses.has("prone"),ailments:conditionRows(a),conditionOptions:Object.entries(conditions).map(([key,[label]])=>({key,label})),
    effects:Array.from(a.allApplicableEffects(),e=>({name:e.name,id:e.id,injury:game.user.isGM&&!!e.getFlag('adnd2e-native','injury'),bleeding:game.user.isGM&&!!e.getFlag('adnd2e-native','injury')?.bleed,owned:e.parent===a&&e.getFlag("adnd2e-native","kind")!=="wounded",disabled:e.disabled})),
-   gear:inventoryRows(a),
+   lights:lightView(a),mount:mountView(a),env:environmentView(a),companions:companionView(a),gear:inventoryRows(a),
    notes:base.details.notes??""};
  }
  async _onRender(ctx,opts){
@@ -191,6 +200,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    const val=el.type==="checkbox"?el.checked:el.type==="number"?el.valueAsNumber:el.value;
    try{
     if(key.startsWith("monster.")&&!game.user.isGM)throw Error("GM only.");
+    if(key.startsWith("monster.damageRates."))return await this.document.update(ratePatch(key.split(".")[2],val));
     if(!el.checkValidity()||Number.isNaN(val)||key.startsWith("resources.coins.")&&!Number.isSafeInteger(val))throw Error("Check field value.");
     if(key==="resources.hitPoints.value"&&this.document.type==="character")return await setSheetHP(this.document,val);
     if(["identity.level","identity.experience"].includes(key)&&!game.user.isGM)throw Error("GM only.");
@@ -234,6 +244,20 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    const number=k=>Number(root.querySelector("[data-input='"+k+"']").value)||0;
    this.busy=true;
    try{
+    if(cmd==="light")return await requestLight(a,arg,btn.dataset.scene,id);
+    if(cmd==="mount"){
+     const v=Object.fromEntries([...root.querySelectorAll("[data-ride]")].map(el=>[el.dataset.ride,el.type==="number"?el.valueAsNumber:el.type==="checkbox"?el.checked:el.value]));
+     return await handleMount(a,arg,v);
+    }
+    if(cmd==="environment"){
+     const v=Object.fromEntries([...root.querySelectorAll("[data-env]")].map(el=>[el.dataset.env,el.type==="number"?el.valueAsNumber:el.type==="checkbox"?el.checked:el.value]));
+     return await handleEnvironment(a,arg,v);
+    }
+    if(cmd==="companion"){
+     const pet=await companionAction(a,arg,id);
+     if(arg==="attack")return await dispatch(pet,{name:"Attack",routine:true,bonus:0,ac:10,mode:"",weapon:"Melee"});
+     return;
+    }
     if(cmd==="monster")return await editMonster(a,arg,Number(btn.dataset.index));
     if(cmd==="monsterMorale"||cmd==="rally")return await monsterControl(a,cmd);
     if(cmd==="breath")return await dispatch(a,{name:"Attack",breath:true});
@@ -248,11 +272,12 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
      const opts=Object.fromEntries(["key","mode","source","success","fail"].map(k=>[k,field(k).value.trim()]));
      return await conditionAction(a,{...opts,rounds:field("rounds").valueAsNumber,bonus:field("bonus").valueAsNumber});
     }
-    if(blocked(a)&&(["use","turn","skill","check","psionic","attack","classAction"].includes(cmd)||magic==="cast"||magic==="area"))return warn("Unable to act. Check recovery in Combat and active conditions.");
+    if(blocked(a)&&(["use","turn","privateSearch","skill","check","psionic","attack","classAction"].includes(cmd)||magic==="cast"||magic==="area"))return warn("Unable to act. Check recovery in Combat and active conditions.");
     if(cmd==="abilityRoll"){
      if(blocked(a)&&!["shock","survive"].includes(arg))return warn("Unable to act.");
      return await abilityRoll(a,arg,root);
     }
+    if(cmd==="shop")return await openShop(a);
     if(cmd==="catalog"){
      const entry=catalog[Number(root.querySelector("[data-pick=gear]").value)];
      if(entry)return await a.createEmbeddedDocuments("Item",[structuredClone(entry)]);
@@ -292,6 +317,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
      const data=purchase(a,arg,key,root.querySelector("[data-detail]")?.value,game.user.isGM);
      return await a.update({"system.proficiencies":data});
     }
+    if(cmd==="activateItem")return await magicAction(a.items.get(arg),"use");
     if(cmd==="equip")return await equip(a,arg);
     if(cmd==="weaponDamage"&&!blocked(a))return await weaponDamage(a,root.querySelector('[data-input="mode"]').value,null,false,{projectile:!!root.querySelector("[data-projectile]")?.checked,target:[...game.user.targets][0]?.actor});
     if(cmd==="local"&&blocked(a)&&!["week","encounter","revert","damage","aid","bleed","bedDay","markDeath","regenerate","poison"].includes(arg))return warn("Check recovery in Combat and active conditions.");
@@ -307,8 +333,20 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
     if(cmd==="portrait")new foundry.applications.apps.FilePicker({type:"image",current:a.img,callback:img=>a.update({img})}).render({force:true});
     if(cmd==="psionic")await activate(a,cmd,[number("powerScore"),number("powerCost")]);
     if(["backDamage","specialDamage"].includes(cmd))await activate(a,cmd,[number("baseDamage"),number("flatDamage")]);
-    if(cmd==="turn"&&game.user.targets.size)return await dispatch(a,{name:"Turn undead",row:root.querySelector("[data-kind-turn]").value});
-    if(["turn","skill","check"].includes(cmd))await activate(a,cmd,cmd==="turn"?root.querySelector("[data-kind-turn]").value:arg);
+    if(cmd==="holy")return await dispatch(a,{name:"Holy water",flask:arg});
+    if(cmd==="turn"){
+     const row=root.querySelector("[data-kind-turn]").value,command=!!root.querySelector("[data-command-undead]")?.checked;
+     if(game.user.targets.size)return await dispatch(a,{name:"Turn undead",row,command});
+     if(row==="auto")return warn("Select undead tokens or a category for a roll only.");
+     return await activate(a,"turn",{row,command});
+    }
+    if(cmd==="privateSearch")return await askForSearch(a,features);
+    if(cmd==="skill"){
+     const mod=root.querySelector("[data-skill-mod]").valueAsNumber;
+     const level=root.querySelector("[data-victim-level]")?.value??"";
+     return await sheetSkill(a,features,arg,btn.hasAttribute("data-remove-trap"),mod,level);
+    }
+    if(cmd==="check")await activate(a,cmd,arg);
     if(cmd==="save"){
      const defenseType=root.querySelector("[data-defense]").value;
      const adj=defenseType==="mind"?wisdom(score(a,"wisdom")).mind:defenseType==="dodge"?-defense(a):0;
@@ -330,7 +368,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
      const maneuver=value("maneuver"),checked=k=>!!root.querySelector("[data-input="+k+"]")?.checked;
      return await dispatch(a,{name:"Attack",side:value("side"),height:value("height"),screen:value("screen"),technique:value("technique"),region:value("region"),offhand:value("offhand"),stationary:checked("stationary"),quadruped:checked("quadruped"),unaware:checked("unaware"),charge:maneuver==="charge",brace:maneuver==="brace",pursuit:maneuver==="pursuit",mode:value("mode"),ac:number("ac"),bonus:number("bonus"),
       pointBlank:value("pointBlank"),ignoreShield:!!root.querySelector("[data-ignore-shield]")?.checked,denyDex:!!root.querySelector("[data-deny-dex]")?.checked,strBow:!!root.querySelector("[data-str-bow]")?.checked,rear:!!root.querySelector("[data-rear]")?.checked,projectile:!!root.querySelector("[data-projectile]")?.checked,enchanted:!!root.querySelector("[data-enchanted]")?.checked,
-      weapon:value("weapon"),kind:value("kind"),damageRoll:value("damageRoll")||"",extra:!!root.querySelector("[data-extra]")?.checked});
+      weapon:value("weapon"),damageType:value("damageType")||"",kind:value("kind"),damageRoll:value("damageRoll")||"",extra:!!root.querySelector("[data-extra]")?.checked});
     }
     if(cmd==="item")a.items.get(arg)?.sheet.render(true);
     if(game.user.isGM&&["healInjury","stopBlood"].includes(cmd))return await tracked(a,[],"Treat injury",async()=>{

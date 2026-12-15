@@ -1,3 +1,4 @@
+import {bound} from "./magic-items.mjs";
 import {score} from "./abilities.mjs";
 import {relocate} from "./load.mjs";
 const ns="adnd2e-native";
@@ -70,9 +71,9 @@ export async function resolveFumble(a,gear,naturalStrike){
  }
  const roll=await new Roll("1d6").evaluate();
  const fall=roll.total<=2,drop=roll.total<=4&&!fall;
- const result=fall?"Prone":!drop?"No extra effect":gear?"Dropped "+gear.name+" - Inventory: Ground":
+ const result=fall?"Prone":!drop?"No extra effect":bound(gear)?"Weapon stays bound":gear?"Dropped "+gear.name+" - Inventory: Ground":
   naturalStrike?"No weapon to drop":"Drop weapon manually - no weapon equipped";
  await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML("Fumble - "+result)});
  if(fall&&!a.statuses?.has("prone"))await a.toggleStatusEffect("prone",{active:true});
- if(drop&&gear)await relocate(a,gear.id,"ground");
+ if(drop&&gear&&!bound(gear))await relocate(a,gear.id,"ground");
 }

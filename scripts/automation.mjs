@@ -1,3 +1,5 @@
+import {conductive} from "./underwater.mjs";
+import {types as damageTypes} from "./damage.mjs";
 import {conditions} from "./conditions.mjs";
 const ns="adnd2e-native",key="spellRules";
 const check=(v,msg)=>{if(!v)throw Error(msg)};
@@ -22,6 +24,7 @@ const number=(n,min,max)=>{
 };
 export function compileRule(raw,level){
  const r={...raw};
+ if(r.mode==="damage")check(Object.hasOwn(damageTypes,r.damageType||"magic"),"Invalid damage type.");
  check(Object.hasOwn(modes,r.mode)&&Object.hasOwn(outcomes,r.save)&&Object.hasOwn(saves,r.category)&&Object.hasOwn(units,r.unit),"Invalid spell options.");
  check(r.save!=="half"||r.mode==="damage","Half applies only to damage.");
  check(r.mode!=="condition"||Object.hasOwn(effects,r.condition),"Select a condition.");
@@ -49,6 +52,7 @@ export async function configureRule(entry,rank,manual=false){
   window:{title:(manual?"Resolve · ":"Automation · ")+entry.name},
   content:`<div class="native-spell-config">
   <label>Outcome${select("mode",modes,r.mode)}</label>
+  <label>Damage type${select("damageType",damageTypes,r.damageType||"magic")}</label>
   <label>Condition only${select("condition",effects,r.condition)}</label>
   <label>Roll / modifier<input name="value" value="${esc(r.value)}" maxlength="24"></label>
   <label>Level cap (0 = none)${field("cap",100)}</label>
@@ -102,7 +106,7 @@ export async function areaTargets(a,name,rank){
  const anchors=[...game.user.targets];
  check(anchors.length===1,"Target one token as the center or aiming direction first.");
  const aim=anchors[0],scene=canvas.scene;
- const [shape,size,span]=areaShapes[name];
+ const [shape,size,span]=conductive(a,name)?areaShapes.Fireball:areaShapes[name];
  const directed=!["circle","square"].includes(shape);
  const active=a.getActiveTokens();
  const source=a.token?.object??canvas.tokens.controlled.find(t=>t.actor===a)??(active.length===1?active[0]:null);

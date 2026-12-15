@@ -1,6 +1,20 @@
+import {registerShop} from "./shops.mjs";
+import {registerSky} from "./sky.mjs";
+import {registerWeather} from "./weather.mjs";
+import {registerMounts} from "./mounts.mjs";
+import {features} from "./traits.mjs";
+import {registerIllness} from "./afflictions.mjs";
+import {publishSaves} from "./area-saves.mjs";
+import {isDead,woundView} from "./dying.mjs";
+import {registerLights} from "./lights.mjs";
+import {registerExploration} from "./exploration.mjs";
+import {registerCompanions} from "./companions.mjs";
+import {registerTurning} from "./turning.mjs";
+import {registerMagicItems} from "./magic-items.mjs";
+import {types as damageTypes,elements} from "./damage.mjs";
 import {registerCasting} from "./casting.mjs";
 import {registerBattlefield} from "./battlefield.mjs";
-import {opportunityAttack} from "./play.mjs";
+import {opportunityAttack,setSheetHP,adjust,illnessSave,blocked,trapHit} from "./play.mjs";
 import {registerCriticals} from "./criticals.mjs";
 import {registerConditions} from "./condition-panel.mjs";
 import {conditions} from "./conditions.mjs";
@@ -11,7 +25,7 @@ import {registerParty} from "./party.mjs";
 import {prepareLoad,registerLoad} from "./load.mjs";
 import {hpMaximum} from "./abilities.mjs";
 import {initiativeConfig} from "./spells.mjs";
-import {GearSheet,initiativeSpeed} from "./items.mjs";
+import {GearSheet,initiativeSpeed,equipmentAC} from "./items.mjs";
 import {NativeSheet} from "./sheet.mjs";
 const fields = foundry.data.fields;
 
@@ -62,10 +76,11 @@ class AdndCharacterData extends foundry.abstract.TypeDataModel {
         nonweapon:new fields.ArrayField(new fields.SchemaField({name:text(),detail:text(),rank:integer(0,{min:0})}),{initial:[]})
       }),
       training: new fields.SchemaField({
-        size:text("M"),criticalBody:text("Auto"),
+        exposureLoss:integer(0,{min:0}),size:text("M"),criticalBody:text("Auto"),
         transformed:new fields.BooleanField({initial:false}),attack:integer(),save:integer(),damage:integer(),protection:integer(),morale:integer(10),reaction:integer(),
         hd:new fields.NumberField({initial:0,min:0,required:true}),hdBonus:integer(),
         exceptional:integer(0,{min:0,max:100}),hitDiceLog:text(),fixedHP:integer(0),
+        energyLoss:new fields.ArrayField(new fields.ObjectField(),{initial:[]}),
         initialCon:integer(0,{min:0,max:25}),revived:integer(0,{min:0}),conLoss:integer(0,{min:0}),
         failedRevival:new fields.BooleanField({initial:false}),bedDays:integer(0,{min:0}),
         magicalYears:integer(0,{min:0}),weekly:integer(),reactionRound:text(),reactions:integer(),naturalReach:integer(5,{min:0}),round:text(),strikes:integer(),song:text(),
@@ -86,7 +101,7 @@ class AdndCharacterData extends foundry.abstract.TypeDataModel {
       identity: new fields.SchemaField({
         className: text(""), race: text(""), alignment: text(""),
         classItemId: text(""), raceItemId: text(""),
-        level: integer(1, { min: 1 }), experience: integer(0), rankApproval:integer(0),
+        level: integer(1, { min: 0 }), experience: integer(0), rankApproval:integer(0),
         dual:new fields.BooleanField({initial:false}),hpCarry:integer(),priorDice:text(),priorFixed:integer(),
         paths:new fields.ArrayField(new fields.SchemaField({
           name:text(),level:integer(1,{min:1,max:20}),xp:integer(0,{min:0}),approval:integer()
@@ -119,7 +134,9 @@ class AdndNpcData extends AdndCharacterData {
   return {...super.defineSchema(),monster:new fields.SchemaField({
    xp:integer(0,{min:0}),xpAdjustment:integer(0,{min:0,max:100}),
    regen:integer(0,{min:0,max:9999}),moraleAt:integer(0,{min:0,max:100}),rout:text(),tickCombat:text(),tickRound:integer(),wasLow:new fields.BooleanField({initial:false}),
+   turnAs:text(),holyLoss:integer(0,{min:0}),holyImmune:new fields.BooleanField({initial:false}),
    minimumMagic:integer(0,{min:0,max:10}),naturalMagic:integer(0,{min:0,max:10}),
+   damageRates:new fields.SchemaField(Object.fromEntries(Object.keys(damageTypes).map(k=>[k,integer(100,{min:0,max:200})]))),breathType:text(),
    immuneB:new fields.BooleanField({initial:false}),immuneP:new fields.BooleanField({initial:false}),immuneS:new fields.BooleanField({initial:false}),
    breathEnabled:new fields.BooleanField({initial:false}),breathShape:text("cone"),breathLength:integer(30,{min:1,max:1000}),breathWidth:integer(10,{min:1,max:500}),breathDamage:text("6d6"),breathSave:integer(0,{min:-99,max:99}),
    bloodless:new fields.BooleanField({initial:false}),ignoreInjury:new fields.BooleanField({initial:false}),
@@ -140,9 +157,13 @@ class AdndNpcData extends AdndCharacterData {
 class AdndItemData extends foundry.abstract.TypeDataModel {
   static defineSchema() {
     return {
+      secretId:text(),power:text(),cursed:new fields.BooleanField({initial:false}),
+      charges:integer(0,{min:0,max:9999}),chargeMax:integer(0,{min:0,max:9999}),chargeCost:integer(1,{min:1,max:9999}),
+      elements:new fields.SchemaField(Object.fromEntries(elements.map(k=>[k,text()]))),
+      elementsActive:new fields.BooleanField({initial:true}),
       description: new fields.HTMLField({ initial: "" }),
       price:new fields.NumberField({initial:0,min:0,required:true}),size:text(),kind:text(),proficiency:text(),magicBonus:integer(0,{min:0}),speed:integer(0,{min:0}),
-      reach:integer(0,{min:0}),ranges:text(),ammo:text(),shield:text(),damageLarge:text(),twoHands:new fields.BooleanField({initial:false}),
+      underwater:new fields.BooleanField({initial:false}),reach:integer(0,{min:0}),ranges:text(),ammo:text(),shield:text(),damageLarge:text(),twoHands:new fields.BooleanField({initial:false}),
       strBow:new fields.BooleanField({initial:false}),category:text(),notes:text(),damageRoll:text("1d6"),armorValue:integer(10),attackBonus:integer(),damageBonus:integer(),
       quantity: integer(1, { min: 0 }),
       weight: new fields.NumberField({ initial: 0, required: true, min:0 }),
@@ -215,14 +236,31 @@ const RuleEngine = {
 };
 
 Hooks.once("init", () => {
-  registerParty();
+  Hooks.on("preUpdateActor",(a,patch)=>{
+   const hp=a.system.resources?.hitPoints,loss=a.system.training?.exposureLoss;
+   const value=patch.system?.resources?.hitPoints?.value;
+   if(!loss||!hp||!Number.isFinite(value)||value<=hp.value||patch.system?.training?.exposureLoss!==undefined)return;
+   const cap=Math.max(0,hp.max-value-(patch.system?.monster?.holyLoss??a.system.monster?.holyLoss??0));
+   if(loss>cap)(patch.system.training??={}).exposureLoss=cap;
+  });
+  registerCompanions();
+  registerTurning();
+  registerMagicItems();
+  registerLights();
+  registerExploration();
+  registerIllness({adjust,isDead});
+  registerParty({features,blocked,trapHit,illnessSave,publishSaves,isDead,woundView,equipmentAC,setSheetHP});
   registerRules();
   registerCasting();
   registerPlayerSaves();
   registerBleeding();
   registerConditions();
   registerCriticals();
+  registerWeather();
+  registerSky();
+  registerShop();
   registerBattlefield(opportunityAttack);
+  registerMounts();
   registerMonsterHP();
   initiativeConfig();
   if(!CONFIG.statusEffects.some(s=>s.id==="petrified"))CONFIG.statusEffects.push({id:"petrified",name:"Petrified",img:"icons/svg/statue.svg"});

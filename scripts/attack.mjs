@@ -1,3 +1,7 @@
+import {mountedAttack} from "./mounts.mjs";
+import {waterAttack} from "./underwater.mjs";
+import {marchPenalty} from "./travel.mjs";
+import {dealWeapon,weaponType,elementalDice,damageResult} from "./damage.mjs";
 import {immunity} from "./monster-auto.mjs";
 import {battlefield,missileTarget,provokeAction} from "./battlefield.mjs";
 import {injuryFor} from "./injuries.mjs";
@@ -51,19 +55,21 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
 
  const gear=naturalName||a.system.training.transformed?null:context.item??worn(a,"weapon");
  let resolved=gear?profile(a,gear,b):null;
+ const elementDice=elementalDice(gear,resolved?.ammo);
  let damage=a.system.training.transformed?a.system.training.formDamage:gear?resolved.damage:x.damageRoll;
  if(damage&&(typeof damage!=="string"||!validDamage(damage)))throw Error("Check damage dice before rolling.");
  if(!damage&&b)throw Error("Equip a weapon or enter damage dice in Combat.");
  const category=gear?.system.category==="Melee"&&gear.system.ranges&&x.projectile?"Thrown":gear?.system.category||x.weapon;
  const projectile=["Bow","Crossbow","Thrown","Sling"].includes(category)||x.projectile||x.enchanted||!!gear?.system.ranges&&category==="Other";
- let field=battlefield(a,target,x,gear,resolved?.ammo,projectile,context.at);
+ const water=waterAttack(a,category,projectile,gear,weaponType(gear?.system??{kind:x.damageType},resolved?.ammo?.system),naturalName||a.system.training.transformed);
+ let field=battlefield(a,target,x,gear,resolved?.ammo,projectile,context.at,water);
  if(projectile&&target){
   const actual=await missileTarget(a,target,x);
   if(actual!==target){
    target=actual;b=target.actor;
    if(gear){resolved=profile(a,gear,b);damage=resolved.damage}
    x={...x,rear:false,side:'auto',height:'auto',denyDex:false,ignoreShield:false,kind:''};
-   field=battlefield(a,target,x,gear,resolved?.ammo,true);
+   field=battlefield(a,target,x,gear,resolved?.ammo,true,undefined,water);
   }
   if(!chain.bonus)await provokeAction(a,target,'Missile attack');
  }
@@ -77,7 +83,9 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const ac=protection.ac+tactics.ac+(b?.system.combat.loadAC??0)+(b?dexDefense(b,tactics.deny||x.denyDex||x.mode==="backstab"):0);
  const defense=a.system.identity.alignment.endsWith("E")?(b?.system.training.protection??0):0;
  const load=a.system.combat.loadHit??0;
- const extra=field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
+ const fatigue=marchPenalty(a);
+ const mounted=mountedAttack(a,target,projectile);
+ const extra=mounted.hit+(water?.hit??0)+fatigue+field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)+(resolved?.ammo?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
  const roll=await new Roll("1d20 + ("+(x.bonus+extra)+")").evaluate();
  const natural=roll.dice[0].total,needed=a.system.combat.thac0-ac;
  const critical=criticalHit(natural,roll.total,needed);
@@ -91,15 +99,17 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  if(schedule.combat&&!x.extra)await a.update({"system.training.round":schedule.key,"system.training.strikes":schedule.used+1});
  for(const e of a.effects.filter(e=>e.active&&e.getFlag("adnd2e-native","kind")==="Invisibility"))await e.delete();
  const speaker=ChatMessage.getSpeaker({actor:a});
- await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML((field.label||'')+(context.label?context.label+" - ":"")+(chain.bonus?"Extra attack - ":"")+(naturalName?naturalName+" · ":"")+(b?.name??"Manual")+(x.charge?" · Charge +2":x.pursuit?" · Rear +2":x.brace?" · Set vs charge":"")+(tactics.ac?" · Charging AC +1":"")+(training.label?" · "+training.label+" "+training.hit:"")+(load?" · Load "+load:"")+" · Ability "+ability.hit+" · AC "+ac+" · Need "+needed+" · "+(natural===1?"Natural 1 - Miss":critical?"Natural "+natural+" - Critical Hit":hit?"Hit":"Miss"))});
+ await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML(mounted.label+(field.label||'')+(context.label?context.label+" - ":"")+(chain.bonus?"Extra attack - ":"")+(naturalName?naturalName+" · ":"")+(b?.name??"Manual")+(x.charge?" · Charge +2":x.pursuit?" · Rear +2":x.brace?" · Set vs charge":"")+(tactics.ac?" · Charging AC +1":"")+(training.label?" · "+training.label+" "+training.hit:"")+(water?" Underwater "+water.hit:"")+(fatigue?" March "+fatigue:"")+(load?" · Load "+load:"")+" · Ability "+ability.hit+" · AC "+ac+" · Need "+needed+" · "+(natural===1?"Natural 1 - Miss":critical?"Natural "+natural+" - Critical Hit":hit?"Hit":"Miss"))});
  if(natural===1)await resolveFumble(a,context.item&&!context.item.id?null:gear,!!naturalName||a.system.training.transformed);
- const blocked=hit&&b&&immunity(b,naturalName?{kind:x.criticalKind}:gear?.system,resolved?.ammo?.system,naturalName?a.system.monster?.naturalMagic:0);
+ const sourceWeapon=naturalName?{kind:x.criticalKind}:gear?.system??{kind:x.damageType};
+ const blocked=hit&&b&&immunity(b,sourceWeapon,resolved?.ammo?.system,naturalName?a.system.monster?.naturalMagic:0,elementDice.length>0);
  if(blocked){chain.again=false;await ChatMessage.create({speaker,content:foundry.utils.escapeHTML(b.name+" - "+blocked+" - no damage")});return}
  if(b&&await intercept(b,hit,protection,a))return;
  if(!hit)return;
  if(!damage)return ChatMessage.create({speaker,content:"No damage dice supplied."});
  let injury,damageMode=critical;
- if(critical==="injury"&&b){
+ const kind=weaponType(sourceWeapon,resolved?.ammo?.system);
+ if(critical==="injury"&&b&&damageResult(b,1,kind).percent){
   const source=naturalName?{system:{kind:x.criticalKind,size:x.criticalSize}}:gear;
   const plan=injuryPlan(a,b,source,resolved?.ammo);
   if(plan.manual)await ChatMessage.create({speaker,content:"Missing weapon data. Double dice only. GM checks injury eligibility."});
@@ -112,9 +122,10 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
    if(!injury)await ChatMessage.create({speaker,content:"Unknown damage type. GM resolves the injury."});
   }
  }
- const points=await weaponDamage(a,x.mode,{name:naturalName||"Attack",system:{damageRoll:damage,damageBonus:0}},protection.reduce,{...x,critical:damageMode,naturalStrike:!!naturalName,chargeDouble:!!x.brace||!!x.charge&&/lance/i.test(gear?.name??"")},context.item);
+ const {points,extras}=await weaponDamage(a,x.mode,{name:naturalName||"Attack",system:{damageRoll:damage,damageBonus:0}},protection.reduce,{...x,elementDice,splitDamage:true,critical:damageMode,naturalStrike:!!naturalName,chargeDouble:!!x.brace||!!x.charge&&/lance/i.test(gear?.name??"")},context.item);
  if(!b||b.system.resources.hitPoints.max<=0)return ChatMessage.create({speaker,content:"Damage rolled only · select a target with maximum HP to apply automatically."});
- await adjust(a,b,-points);
- if(injury&&injurySave)await injurySave(a,b,{...injury,weapon:naturalName||gear.name,damage:points});
+ const {physical:applied,total}=await dealWeapon(a,b,points,kind,extras,adjust);
+ if(!total)return;
+ if(applied&&injury&&injurySave)await injurySave(a,b,{...injury,weapon:naturalName||gear.name,damage:applied});
  return true;
 }

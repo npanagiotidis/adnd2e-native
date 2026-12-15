@@ -101,6 +101,9 @@ export function bindClock(panel,root,supplies){
  const refresh=()=>{
   panel.refreshRecovery?.();
   panel.refreshLoot?.();
+  panel.refreshExploration?.();
+  panel.refreshTravel?.();
+  panel.refreshScreen?.();
   root.querySelector("time").textContent=stamp(now());
   const combat=game.combat?.started;
   root.querySelector("[data-clock-note]").textContent=combat?"Combat active. +1 Round ends the current round for everyone.":"World time · 1 round = 1 minute · 1 exploration turn = 10 minutes";

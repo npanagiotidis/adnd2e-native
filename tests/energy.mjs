@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import {drainLevel,restorationPlan,restoreLevel} from "../scripts/energy.mjs";
+import {grantXP} from "../scripts/careers.mjs";
+import {hpMaximum} from "../scripts/abilities.mjs";
+import {turningRules} from "../scripts/turning.mjs";
+const settings={turnWorld:"ravenloft",turnSink:2,turnLord:true,ravenRevival:true};
+globalThis.game={time:{worldTime:1000},user:{isGM:true,id:"gm"},settings:{get:(_,key)=>settings[key],set:async(_,k,v)=>settings[k]=v}};
+globalThis.Hooks={on(){},once(){}};
+globalThis.foundry={applications:{api:{HandlebarsApplicationMixin:()=>class{}},sheets:{}},utils:{escapeHTML:String}};
+globalThis.CONFIG={};
+const {ravenRevival,planRevival,revive}=await import("../scripts/revival.mjs");
+const {trimDrainedSpells}=await import("../scripts/magic.mjs");
+function actor(name,level){
+ return {name,uuid:name,type:"character",effects:[],system:{training:{energyLoss:[],magicalYears:0,fixedHP:0,hitDiceLog:"",revived:0,conLoss:0},
+  identity:{level,className:name,race:"Human",experience:19200,paths:[]},abilities:{constitution:{value:13,temporary:0},intelligence:{value:17,temporary:0}},
+  resources:{hitPoints:{value:25,max:30}},combat:{saves:{}},magic:{known:[],prepared:[]}},
+  async update(patch){for(const [path,v] of Object.entries(patch)){
+   const keys=path.split("."),key=keys.pop();keys.reduce((obj,k)=>obj[k],this)[key]=v;
+  }}};
+}
+const b=actor("Fighter",5),caster=actor("Cleric",14),source={name:"Wight"};
+const api={dice:async()=>3,say:async()=>{},kill:async a=>a.dead=true,trim:trimDrainedSpells};
+b.system.training.hitDiceLog="8, 6, 6, 6, 4";
+await drainLevel(source,b,2,api);
+assert.equal(b.system.identity.level,3);assert.equal(b.system.identity.experience,6000);
+assert.equal(b.system.combat.thac0,18);assert.ok(b.system.combat.saves.spell);
+assert.equal(hpMaximum(b.system),24);assert.equal(b.system.resources.hitPoints.value,19);
+game.time.worldTime+=14*86400+1;
+assert.throws(()=>restorationPlan(b,14),/expired/);
+game.time.worldTime--;
+await restoreLevel(caster,b,14,api.say);
+assert.equal(b.system.identity.level,4);assert.equal(b.system.identity.experience,8000);
+await restoreLevel(caster,b,14,api.say);
+assert.equal(hpMaximum(b.system),30);assert.equal(b.system.training.magicalYears,4);
+assert.equal(caster.system.training.magicalYears,4);
+assert.equal(b.system.identity.experience,16000);
+assert.throws(()=>restorationPlan(b,14));
+const multi=actor("Fighter/Mage",3);
+multi.system.identity.paths=[{name:"Fighter",level:3,xp:4200},{name:"Mage",level:3,xp:5100}];
+multi.system.identity.experience=9300;
+await drainLevel(source,multi,1,api);
+assert.equal(multi.system.identity.paths[1].level,2);
+assert.equal(multi.system.identity.paths[0].level,3);
+await restoreLevel(caster,multi,14,api.say);
+assert.equal(multi.system.identity.paths[1].xp,5000);
+const m=actor("Mage",5);
+m.system.magic.known=["wizard.3.fireball","wizard.1.magic-missile"];
+m.system.magic.prepared=[...m.system.magic.known];
+await drainLevel(source,m,1,api);
+assert.deepEqual(m.system.magic.known,["wizard.1.magic-missile"]);
+assert.deepEqual(m.system.magic.prepared,m.system.magic.known);
+const z=actor("Thief",1);
+await drainLevel(source,z,1,api);
+assert.equal(z.system.identity.level,0);assert.equal(z.system.identity.className,"");
+assert.throws(()=>grantXP(z,10));
+await restoreLevel(caster,z,14,api.say);
+assert.equal(z.system.identity.className,"Thief");
+await drainLevel(source,z,2,api);assert.ok(z.dead);
+assert.equal(turningRules().world,"General");assert.equal(ravenRevival(),false);
+settings.ravenloftChecks=true;
+assert.equal(turningRules().penalty,4);assert.equal(ravenRevival(),true);
+settings.ravenRevival=false;assert.equal(ravenRevival(),false);
+settings.ravenRevival=true;
+const corpse=actor("Thief",4);
+corpse.effects=[{active:true,statuses:new Set(["dead"]),getFlag:()=>0}];
+const messages=[];
+globalThis.ChatMessage={create:async m=>messages.push(m)};
+globalThis.Roll=class{async evaluate(){return {total:2}}};
+foundry.applications.api.DialogV2={prompt:async()=>({days:"2",initial:"13",powerDie:"6",powerRisk:"2"})};
+const plan=await planRevival(caster,corpse,"Raise Dead",14);
+await revive(caster,corpse,"Raise Dead",plan,async()=>100,null,api.say);
+assert.equal(messages.length,2);
+assert.ok(messages.every(m=>m.whisper.length===1&&m.whisper[0]==="gm"));
+assert.equal(settings.ravenCorruption.Cleric.stage,3);
+assert.match(messages[1].content,/4 HD/);
+settings.ravenloftChecks=false;
+assert.equal(ravenRevival(),false);assert.equal(turningRules().penalty,0);
+console.log("Level loss, XP, Hit Dice, spell slots, Restoration, zero level, Ravenloft switch and GM revival rolls OK");

@@ -1,3 +1,5 @@
+import {magicAction,magicView,removable,concealed} from "./magic-items.mjs";
+import {elements,types,validElement,elementalDice,rollElements} from "./damage.mjs";
 import {plan,findMember} from "./tactics.mjs";
 import {damagePlan} from "./criticals.mjs";
 import {onGround,validateStack} from "./load.mjs";
@@ -13,15 +15,31 @@ export class GearSheet extends api.HandlebarsApplicationMixin(sheets.ItemSheetV2
  static PARTS={item:{template:"systems/adnd2e-native/item.hbs"}};
  async _prepareContext(opts){
   const i=this.document;
-  return {...await super._prepareContext(opts),label:i.name,storage:i.type==="equipment"&&!i.system.ammo,profs:weaponNames.map(name=>({name,selected:name===i.system.proficiency})),effectiveSpeed:effectiveSpeed(i),s:i.system,ammo:i.type==="equipment"&&!!i.system.ammo,weapon:i.type==="weapon",armor:i.type==="armor",
+  return {...await super._prepareContext(opts),label:i.name,artifact:magicView(i),masked:concealed(i)&&!game.user.isGM,editKind:game.user.isGM&&(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo),
+   showElements:(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo)&&(game.user.isGM||elements.some(k=>i.system.elements?.[k])),
+   elementRows:elements.map(key=>({key,label:types[key],value:i.system.elements?.[key]||""})).filter(row=>game.user.isGM||row.value),
+   kinds:Object.entries({"":"Untyped","-":"Use ammunition",B:"Bludgeoning",P:"Piercing",S:"Slashing","P/S":"Piercing / Slashing","P/B":"Piercing / Bludgeoning","B/S":"Bludgeoning / Slashing"}).map(([key,label])=>({key,label,selected:i.system.kind===key})),storage:i.type==="equipment"&&!i.system.ammo,profs:weaponNames.map(name=>({name,selected:name===i.system.proficiency})),effectiveSpeed:effectiveSpeed(i),s:i.system,ammo:i.type==="equipment"&&!!i.system.ammo,weapon:i.type==="weapon",armor:i.type==="armor",
    options:(i.type==="weapon"?categories:armors).map(name=>({name,selected:name===i.system.category}))};
  }
  async _onRender(ctx,opts){
   await super._onRender(ctx,opts);
+  this.element.querySelector(".gear-form").onclick=async e=>{
+   const action=e.target.closest("[data-artifact]")?.dataset.artifact;
+   if(!action||!this.isEditable||this.usingMagic)return;
+   this.usingMagic=true;
+   try{await magicAction(this.document,action)}
+   catch(err){ui.notifications.warn(err.message)}
+   finally{this.usingMagic=false}
+  };
   this.element.querySelector(".gear-form").onchange=async e=>{
    const el=e.target,k=el.dataset.key;
-   if(!this.isEditable||!k)return;
-   if(!el.reportValidity())return;
+   if(!this.isEditable||!k||k==='kind'&&!game.user.isGM)return;
+   if(!el.reportValidity()||concealed(this.document)&&(!game.user.isGM||["name","notes"].includes(k)))return;
+   if(k.startsWith("elements.")){
+    if(!game.user.isGM||!elements.includes(k.slice(9)))return;
+    el.value=el.value.toLowerCase().replace(/\s/g,"");
+    if(el.value&&!validElement(el.value))return ui.notifications.warn("Use 1d6, 2d4+1, a positive number or leave blank.");
+   }
    if((k==="damageRoll"||k==="damageLarge"&&el.value)&&!validDamage(el.value))return ui.notifications.warn("Use a roll like 1d8 or 2d4+1");
    const value=el.type==="checkbox"?el.checked:el.type==="number"?el.valueAsNumber:el.value;
    try{validateStack(this.document,k,value)}catch(err){ui.notifications.warn(err.message);this.render({force:true});return}
@@ -54,11 +72,12 @@ function conflict(i,j){
 export async function equip(a,id){
  const i=a.items.get(id);
  if(!i||!["armor","weapon","equipment"].includes(i.type))return;
+ removable(i);
  if(!i.system.equipped&&(onGround(a,i)||i.system.bag))throw Error("Pick up or unpack this item first.");
  const updates=[{_id:id,"system.equipped":!i.system.equipped}];
  if(!i.system.equipped&&i.system.quantity===0)throw Error("No items left.");
  if(slot(i)!=="equipment"&&!i.system.equipped){
-  for(const other of a.items)if((slot(other)===slot(i)||conflict(i,other))&&other.id!==id&&other.system.equipped)updates.push({_id:other.id,"system.equipped":false});
+  for(const other of a.items)if((slot(other)===slot(i)||conflict(i,other))&&other.id!==id&&other.system.equipped){removable(other);updates.push({_id:other.id,"system.equipped":false})}
  }
  await a.updateEmbeddedDocuments("Item",updates);
 }
@@ -81,15 +100,17 @@ export async function weaponDamage(a,mode,fallback,reduce=false,opts={},usedWeap
  const weapon=usedWeapon??(opts.naturalStrike?fallback:a.system.training.transformed?{name:"Natural attack",system:{damageRoll:a.system.training.formDamage,damageBonus:0}}:worn(a,"weapon")??fallback);
  const {damage,ammo,large}=opts.resolved??profile(a,weapon??{system:{}},opts.target);
  if(!weapon||!validDamage(damage))throw Error("Equip a weapon with a valid damage roll.");
+ const dice=opts.elementDice??elementalDice(weapon,ammo);
  const c=a.system.identity;
  const factor=opts.chargeDouble?2:mode==="backstab"&&c.className.split("/").includes("Thief")?Math.min(5,2+Math.floor((classLevel(a,"Thief")-1)/4)):1;
  const extra=(opts.training??trainingFor(a,weapon,opts.projectile)).damage;
  const ability=opts.naturalStrike?0:physical(a,opts.category||weapon.system.category||opts.weapon,{...opts,strBow:weapon.system.strBow??opts.strBow}).damage;
- const bonus=extra+(weapon.system.magicBonus??0)+weapon.system.damageBonus+a.system.training.damage+ability;
+ const bonus=extra+(weapon.system.magicBonus??0)+(ammo?.system.magicBonus??0)+weapon.system.damageBonus+a.system.training.damage+ability;
  const plan=damagePlan(damage,factor,bonus,opts.critical);
  const roll=await new Roll(plan.formula).evaluate({maximize:plan.maximize});
  const penalty=reduce?reduction(roll)*plan.multiplier:0;
  const points=Math.max(1,roll.total-penalty);
  await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML((plan.label?plan.label+" - ":"")+weapon.name+(ammo?" · "+ammo.name:"")+(large?" · L+":" · S/M")+" · damage · STR "+ability+(reduce?" · protection −"+penalty+" · applied "+points:""))});
- return points;
+ const extras=await rollElements(a,dice,plan.maximize);
+ return opts.splitDamage?{points,extras}:points+Object.values(extras).reduce((sum,n)=>sum+n,0);
 }

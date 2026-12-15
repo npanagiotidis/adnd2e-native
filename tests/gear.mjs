@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {catalog,totals} from "../scripts/gear.mjs";
 globalThis.foundry={applications:{api:{HandlebarsApplicationMixin:()=>class{}},sheets:{}}};
 const {initiativeSpeed,worn,equip,profile,equipmentAC,validDamage}=await import("../scripts/items.mjs");
-assert.equal(new Set(catalog.map(i=>i.name)).size,93);
+assert.equal(new Set(catalog.map(i=>i.name)).size,99);
 const items=structuredClone(catalog);
 items.get=id=>items.find(i=>i.id===id);
 for(const i of items){
@@ -45,4 +45,4 @@ assert.throws(roll,/ammunition/);
 await equip(a,"Flight arrow");
 assert.equal(roll(),"1d6");
 assert.deepEqual(totals([items.get("Flight arrow")]),{gp:.3,weight:1.2});
-console.log("93 PHB profiles, slots, shield AC, size, ammo and totals OK");
+console.log("99 gear profiles, slots, shield AC, size, ammo and totals OK");

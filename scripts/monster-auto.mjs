@@ -1,3 +1,5 @@
+import {drainLevel} from "./energy.mjs";
+import {deal,damageResult,weaponType} from "./damage.mjs";
 import {isMonster} from "./monster.mjs";
 import {tracked} from "./history.mjs";
 import {publishSaves} from "./area-saves.mjs";
@@ -10,19 +12,19 @@ const esc=s=>foundry.utils.escapeHTML(String(s));
 const gm=()=>game.user===game.users.activeGM;
 const whisper=content=>ChatMessage.create({whisper:[game.user.id],content:esc(content)});
 const valid=v=>/^(?:[1-9]\d?d[1-9]\d{0,2}(?:[+-]\d{1,3})?|[1-9]\d{0,3})$/.test(v);
-export function immunity(b,weapon,ammo,natural=0){
+export function immunity(b,weapon,ammo,natural=0,hasElements=false){
  if(!isMonster(b)||!b.system.monster)return "";
  const p=b.system.monster,bonus=Math.max(0,weapon?.magicBonus||0,ammo?.magicBonus||0,natural);
  if(p.minimumMagic>bonus)return "Requires +"+p.minimumMagic+" or better";
- const parts=String(ammo?.kind||weapon?.kind||"").toUpperCase().split("/");
- if(parts.every(v=>["B","P","S"].includes(v)&&p["immune"+v]))return "Immune to "+parts.join("/");
+ const result=damageResult(b,1,weaponType(weapon,ammo));
+ if(!hasElements&&result.percent===0)return "Immune to "+result.label+" (0%)";
  return "";
 }
 export function breathPlan(a){
  const m=a.system.monster;
  check(isMonster(a)&&m?.breathEnabled&&["cone","line","circle"].includes(m.breathShape),"Enable a breath weapon on this monster.");
  check(valid(m.breathDamage)&&m.breathLength>0&&m.breathWidth>0,"Check breath damage and dimensions.");
- return {shape:m.breathShape,length:m.breathLength,width:m.breathWidth,damage:m.breathDamage,mod:m.breathSave||0};
+ return {damageType:m.breathType||"",shape:m.breathShape,length:m.breathLength,width:m.breathWidth,damage:m.breathDamage,mod:m.breathSave||0};
 }
 function preview(p,o,t,scale){
  const g=new PIXI.Graphics(),angle=Math.atan2(t.y-o.y,t.x-o.x);
@@ -70,16 +72,15 @@ export async function resolveBreath(a,targets,schedule,api){
   if(hp(b).value<=0)continue;
   if(b.hasPlayerOwner&&api.stats){
    const {target,bonus}=api.stats(b,"breath",p.mod);
-   requests.push({state:"pending",uuid:b.uuid,name:b.name,category:"Breath",target,bonus,damage,half:true,monsterBreath:true});
-  }else await breathDamage(a,b,damage,await api.save(b,"breath",p.mod),api.adjust);
+   requests.push({state:"pending",uuid:b.uuid,name:b.name,category:"Breath",target,bonus,damage,half:true,damageType:p.damageType,monsterBreath:true});
+  }else await breathDamage(a,b,damage,await api.save(b,"breath",p.mod),api.adjust,p.damageType);
  }
  if(requests.length)await publishSaves(a,"Breath",requests);
 }
-export async function breathDamage(a,b,dmg,ok,adjust){
+export async function breathDamage(a,b,dmg,ok,adjust,kind){
  if(typeof ok!=="boolean")return;
  const n=ok?Math.floor(dmg/2):dmg;
- if(n)await adjust(a,b,-n);
- return n;
+ return deal(a,b,n,kind,adjust);
 }
 export async function strikeEffect(a,b,row,api){
  if(!row?.effect||hp(b).value<=0)return;
@@ -105,6 +106,11 @@ export async function applyStrike(a,b,row,ok,api){
   await api.grant(a,b,"disease","Disease - "+a.name,[],row.rounds,"icons/svg/biohazard.svg");
   await api.say(b,b.name+" - diseased");
   return;
+ }
+ if(key==="energy"){
+  if(b.type!=="character")return whisper("GM resolves Hit Dice drain on "+b.name);
+  if(b.system.training.creature==="Undead")return api.say(b,"Undead - unaffected.");
+  return drainLevel(a,b,row.drain,api);
  }
  const levels=key==="level";
  check(levels||["strength","dexterity","constitution","intelligence","wisdom","charisma"].includes(key),"Unknown drain.");
@@ -144,8 +150,8 @@ export async function monsterRound(combat,change,options,api){
    const low=!!(m.moraleAt&&hp(a).max>0&&hp(a).value*100<=hp(a).max*m.moraleAt);
    await a.update({"system.monster.tickCombat":combat.id,"system.monster.tickRound":round,"system.monster.wasLow":low});
    if(low&&!wasLow&&m.rout!==combat.id)await morale(a,api);
-   const heal=Math.min(m.regen||0,hp(a).max-hp(a).value);
-   if(heal>0)await api.adjust(a,a,heal);
+   const heal=Math.min(m.regen||0,hp(a).max-hp(a).value-(m.holyLoss||0)-(a.system.training.exposureLoss||0));
+   if(heal>0)await api.adjust(a,a,heal,"regen");
   });
  }
 }

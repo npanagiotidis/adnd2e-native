@@ -1,3 +1,4 @@
+import {turnOptions} from "./turning.mjs";
 import {conditions} from "./conditions.mjs";
 const ns="adnd2e-native";
 export const isMonster=a=>a?.type==="npc"&&!a.getFlag?.(ns,"partyVault");
@@ -17,7 +18,7 @@ export function xpValue(hd,bonus=0,adjust=0){
  return [7,15,35,65,120,175,270,420,650,975][Math.ceil(tier)+(Number.isInteger(tier)&&bonus>0?1:0)];
 }
 export const naturalSpeed=a=>({T:0,S:3,M:3,L:6,H:9,G:12})[a.system.training.size]??3;
-const effects={...conditions,disease:["Disease"],level:["Level drain"],...Object.fromEntries(["strength","dexterity","constitution","intelligence","wisdom","charisma"].map(k=>[k,[k.toUpperCase()+" drain"]]))};
+const effects={...conditions,disease:["Disease"],level:["Level drain (effect)"],energy:["Energy drain (permanent)"],...Object.fromEntries(["strength","dexterity","constitution","intelligence","wisdom","charisma"].map(k=>[k,[k.toUpperCase()+" drain"]]))};
 const types=["B","P","S"],sizes=["T","S","M","L","H","G"];
 export const profiles=a=>(a.system.monster?.attacks??[]).map(({name,count,damage,bonus,effect="",rounds=1,saveMod=0,criticalKind="",criticalSize="",poisonDamage="0",allowSave=true,drain=1})=>({poisonDamage,allowSave,drain,criticalKind,criticalSize,name,count,damage,bonus,effect,rounds,saveMod}));
 export function sequence(a){
@@ -41,7 +42,7 @@ export function monsterView(a){
  const xp=xpValue(t.hd,t.hdBonus,m.xpAdjustment);
  const rows=profiles(a).map(r=>({...r,types:types.map(k=>({k,selected:k===r.criticalKind})),sizes:sizes.map(k=>({k,selected:k===r.criticalSize})),poison:r.effect==="poisoned",draining:!!r.effect&&!conditions[r.effect]&&r.effect!=="disease",choices:Object.entries(effects).map(([k,[label]])=>({k,label,selected:r.effect===k}))}));
  const immunities=Object.entries(conditions).map(([k,[label]])=>({k,label,on:!!m.immunities?.[k]}));
- return {routed:!!m.rout&&m.rout===globalThis.game?.combat?.id,shapes:["cone","line","circle"].map(k=>({k,selected:m.breathShape===k})),immunities,formula:hitDice(t.hd,t.hdBonus),xp,award:m.overrideXP?m.xp:xp,speed:naturalSpeed(a),rows,count:rows.reduce((n,r)=>n+r.count,0)};
+ return {turnOptions:turnOptions(m),turnImmune:m.turnAs==="immune",routed:!!m.rout&&m.rout===globalThis.game?.combat?.id,shapes:["cone","line","circle"].map(k=>({k,selected:m.breathShape===k})),immunities,formula:hitDice(t.hd,t.hdBonus),xp,award:m.overrideXP?m.xp:xp,speed:naturalSpeed(a),rows,count:rows.reduce((n,r)=>n+r.count,0)};
 }
 export async function rollMonsterHP(a,silent=false){
  check(game.user.isGM&&isMonster(a),"GM only for NPCs.");
@@ -64,6 +65,7 @@ export function registerMonsterHP(){
 }
 export async function editMonster(a,cmd,index,field,value){
  check(game.user.isGM&&isMonster(a),"GM only.");
+ if(cmd==="undead")return a.update({"system.training.creature":"Undead","system.monster.bloodless":true,"system.monster.immunities.sleep":true,"system.monster.immunities.poisoned":true});
  if(cmd==="roll"){
   if(a.system.resources.hitPoints.max>0&&!await foundry.applications.api.DialogV2.confirm({window:{title:"Roll new HP?"},content:"<p>Replace current and maximum HP for this NPC?</p>",rejectClose:false}))return;
   return rollMonsterHP(a);

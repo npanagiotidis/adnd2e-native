@@ -1,3 +1,4 @@
+import {deal} from "./damage.mjs";
 import {classLevel} from "./core.mjs";
 const ns="adnd2e-native";
 export const conditions={
@@ -64,6 +65,6 @@ export async function afflict(a,opts,{saving,grant,say,dice,adjust}){
  if(poison){
   const value=saved?opts.success:opts.fail;
   const amount=value.includes("d")?await dice(a,value,"Poison"):Number(value);
-  if(amount>0)await adjust(a,a,-amount);
+  if(amount>0)await deal(a,a,amount,"poison",adjust);
  }
 }

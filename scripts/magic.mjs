@@ -1,3 +1,4 @@
+import {summonKind} from "./companions.mjs";
 import {requirements,configureCasting} from "./casting.mjs";
 import {areaShapes,compileRule,configureRule,ruleFor,ruleHint} from "./automation.mjs";
 import {restPatch} from "./party.mjs";
@@ -83,8 +84,8 @@ export function magicView(a){
    const known=available.filter(e=>!wizard||m.known.includes(e.id)&&(!bonus||choices.some(c=>!c.barred&&m.schools.includes(e.id+"="+c.i))));
    const prepared=known.filter(e=>m.prepared.includes(e.id)).map(e=>{
     const builtin=automatic(e.name),rule=!builtin&&ruleFor(e.id);
-    return {...e,...requirements(e.name,e.kind,e.id),counter:e.name==="Dispel Magic",auto:builtin||!!rule,configurable:!builtin&&game.user.isGM,area:Object.hasOwn(areaShapes,e.name),
-     hint:rule?ruleHint(compileRule(rule,sourceSpell(a,e.kind))):castHint(e.name,e.kind),qty:count(m.prepared,e.id)};
+    return {...e,...requirements(e.name,e.kind,e.id),counter:e.name==="Dispel Magic",auto:builtin||!!rule||!!summonKind(e.name),configurable:!builtin&&game.user.isGM,area:Object.hasOwn(areaShapes,e.name),
+     hint:rule?ruleHint(compileRule(rule,sourceSpell(a,e.kind))):summonKind(e.name)?"GM selects a creature from Actors. A summoner token is required.":castHint(e.name,e.kind),qty:count(m.prepared,e.id)};
    });
    const used=prepared.reduce((sum,e)=>sum+e.qty,0);
    const reserved=bonus&&!prepared.some(own);
@@ -202,3 +203,31 @@ Hooks.on("preCreateActor",(actor,data)=>{
  if(actor.type==="character"&&data.prototypeToken?.actorLink===undefined)
   actor.updateSource({"prototypeToken.actorLink":true});
 });
+
+// Recompute slots from the post-drain class paths before committing the level loss.
+export function trimDrainedSpells(a,patch){
+ const before=a.system.identity,id={...before};
+ for(const [key,value] of Object.entries(patch))if(key.startsWith("system.identity."))id[key.slice(16)]=value;
+ const actor={system:{identity:id,abilities:a.system.abilities}},magic=a.system.magic;
+ if(!magic||(!magic.prepared.length&&!magic.known.length))return;
+ const limits=new Map();
+ for(const kind of traditions(actor)){
+  const bonus=kind==="wizard"&&!!specialist(actor);
+  capacity(actor,kind).forEach((n,i)=>limits.set(kind+"."+(i+1),n+Number(bonus)));
+ }
+ const slot=e=>e.kind+"."+e.level;
+ const known=magic.known.filter(key=>{
+  const e=byId.get(key);
+  return !e||e.kind!=="wizard"||limits.has(slot(e));
+ });
+ const prepared=magic.prepared.filter(key=>{
+  const e=byId.get(key);
+  if(!e)return true;
+  const k=slot(e),n=limits.get(k)??0;
+  if(!n)return false;
+  limits.set(k,n-1);
+  return true;
+ });
+ if(known.length!==magic.known.length||prepared.length!==magic.prepared.length)
+  return {"system.magic.known":known,"system.magic.prepared":prepared};
+}
