@@ -1,3 +1,6 @@
+import {registerCasting} from "./casting.mjs";
+import {registerBattlefield} from "./battlefield.mjs";
+import {opportunityAttack} from "./play.mjs";
 import {registerCriticals} from "./criticals.mjs";
 import {registerConditions} from "./condition-panel.mjs";
 import {conditions} from "./conditions.mjs";
@@ -65,7 +68,7 @@ class AdndCharacterData extends foundry.abstract.TypeDataModel {
         exceptional:integer(0,{min:0,max:100}),hitDiceLog:text(),fixedHP:integer(0),
         initialCon:integer(0,{min:0,max:25}),revived:integer(0,{min:0}),conLoss:integer(0,{min:0}),
         failedRevival:new fields.BooleanField({initial:false}),bedDays:integer(0,{min:0}),
-        magicalYears:integer(0,{min:0}),weekly:integer(),round:text(),strikes:integer(),song:text(),
+        magicalYears:integer(0,{min:0}),weekly:integer(),reactionRound:text(),reactions:integer(),naturalReach:integer(5,{min:0}),round:text(),strikes:integer(),song:text(),
         intent:new fields.BooleanField({initial:false}),
         formAttacks:integer(1,{min:1}),formDamage:text("1d6"),
         spentPSP:integer(0,{min:0}),stout:integer(-1),armor:text("Leather"),enemy:text(),creature:text(),summoned:text("No"),
@@ -73,6 +76,7 @@ class AdndCharacterData extends foundry.abstract.TypeDataModel {
         ...Object.fromEntries(Array.from({length:8},(_,i)=>["p"+i,integer(0,{min:0})]))
       }),
       magic: new fields.SchemaField({
+        focus:text(),silenced:new fields.BooleanField({initial:false}),bound:new fields.BooleanField({initial:false}),missingMaterials:new fields.BooleanField({initial:false}),
         rested: new fields.BooleanField({initial:false}),
         open: new fields.BooleanField({initial:false}),
         schools:new fields.ArrayField(text(),{initial:[]}),
@@ -114,10 +118,14 @@ class AdndNpcData extends AdndCharacterData {
  static defineSchema(){
   return {...super.defineSchema(),monster:new fields.SchemaField({
    xp:integer(0,{min:0}),xpAdjustment:integer(0,{min:0,max:100}),
+   regen:integer(0,{min:0,max:9999}),moraleAt:integer(0,{min:0,max:100}),rout:text(),tickCombat:text(),tickRound:integer(),wasLow:new fields.BooleanField({initial:false}),
+   minimumMagic:integer(0,{min:0,max:10}),naturalMagic:integer(0,{min:0,max:10}),
+   immuneB:new fields.BooleanField({initial:false}),immuneP:new fields.BooleanField({initial:false}),immuneS:new fields.BooleanField({initial:false}),
+   breathEnabled:new fields.BooleanField({initial:false}),breathShape:text("cone"),breathLength:integer(30,{min:1,max:1000}),breathWidth:integer(10,{min:1,max:500}),breathDamage:text("6d6"),breathSave:integer(0,{min:-99,max:99}),
    bloodless:new fields.BooleanField({initial:false}),ignoreInjury:new fields.BooleanField({initial:false}),
    overrideXP:new fields.BooleanField({initial:false}),rollOnDrop:new fields.BooleanField({initial:false}),
    attacks:new fields.ArrayField(new fields.SchemaField({
-    criticalKind:text(),criticalSize:text(),effect:text(),rounds:integer(1,{min:0,max:9999}),saveMod:integer(0,{min:-99,max:99}),
+    poisonDamage:text("0"),allowSave:new fields.BooleanField({initial:true}),drain:integer(1,{min:1,max:25}),criticalKind:text(),criticalSize:text(),effect:text(),rounds:integer(1,{min:0,max:9999}),saveMod:integer(0,{min:-99,max:99}),
     name:text("Natural attack"),damage:text("1d6"),count:integer(1,{min:1,max:12}),bonus:integer(0,{min:-50,max:50})
    }),{initial:[]}),special:text(),
    climate:text(),frequency:text(),organization:text(),activity:text(),diet:text(),intelligence:text(),treasure:text(),
@@ -134,7 +142,7 @@ class AdndItemData extends foundry.abstract.TypeDataModel {
     return {
       description: new fields.HTMLField({ initial: "" }),
       price:new fields.NumberField({initial:0,min:0,required:true}),size:text(),kind:text(),proficiency:text(),magicBonus:integer(0,{min:0}),speed:integer(0,{min:0}),
-      ranges:text(),ammo:text(),shield:text(),damageLarge:text(),twoHands:new fields.BooleanField({initial:false}),
+      reach:integer(0,{min:0}),ranges:text(),ammo:text(),shield:text(),damageLarge:text(),twoHands:new fields.BooleanField({initial:false}),
       strBow:new fields.BooleanField({initial:false}),category:text(),notes:text(),damageRoll:text("1d6"),armorValue:integer(10),attackBonus:integer(),damageBonus:integer(),
       quantity: integer(1, { min: 0 }),
       weight: new fields.NumberField({ initial: 0, required: true, min:0 }),
@@ -209,10 +217,12 @@ const RuleEngine = {
 Hooks.once("init", () => {
   registerParty();
   registerRules();
+  registerCasting();
   registerPlayerSaves();
   registerBleeding();
   registerConditions();
   registerCriticals();
+  registerBattlefield(opportunityAttack);
   registerMonsterHP();
   initiativeConfig();
   if(!CONFIG.statusEffects.some(s=>s.id==="petrified"))CONFIG.statusEffects.push({id:"petrified",name:"Petrified",img:"icons/svg/statue.svg"});

@@ -6,6 +6,7 @@
 <label>Unit value (cp)<input type="number" step="any" min="0" data-key="price" value="{{s.price}}"></label>
 {{#if ammo}}<p>Ammo · {{s.ammo}} · {{s.damageRoll}} / {{s.damageLarge}}</p>{{/if}}
 {{#if weapon}}<label>Proficiency<select data-key="proficiency"><option value="">Match item name</option>{{#each profs}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label><p>{{s.size}} · {{s.kind}} {{#if s.ammo}} · requires {{s.ammo}} ammunition{{/if}}</p>
+<div class="pair"><label>Melee reach in feet (0 = auto)<input type="number" min="0" step="1" data-key="reach" value="{{s.reach}}"></label><label>ROF and ranges<input data-key="ranges" value="{{s.ranges}}" placeholder="2 7/14/21"></label></div>
 {{#if s.ranges}}<p>ROF and ranges S/M/L · {{s.ranges}}</p>{{/if}}
 <div class="pair"><label>Base speed factor<input type="number" min="0" data-key="speed" value="{{s.speed}}"></label>
 <label>Magic bonus<input type="number" min="0" data-key="magicBonus" value="{{s.magicBonus}}"></label></div>

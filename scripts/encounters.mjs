@@ -138,7 +138,11 @@ export function registerEncounters(refresh){
   if(!gm())return;
   const e=capture(b,recent.get(b.id)??saved(b.id));
   queue(async()=>{
-   if(!locked(saved(b.id))&&e.foes.length)await save(e);
+   if(!locked(saved(b.id))&&e.foes.length){
+    await save(e);
+    const down=e.foes.filter(f=>f.down),total=down.reduce((sum,f)=>sum+f.xp,0);
+    await ChatMessage.create({whisper:[game.user.id],content:"<b>"+esc(e.title)+" - "+total+" XP</b><p>"+down.length+" defeated NPCs. Review and award through Party / Encounters.</p>"});
+   }
    recent.delete(b.id);
    refresh();
   }).catch(err=>ui.notifications.error("Encounter archive: "+err.message));

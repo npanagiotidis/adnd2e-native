@@ -1,3 +1,6 @@
+import {breathPlan} from "./monster-auto.mjs";
+import {checkCasting,castingBlock,requirements} from "./casting.mjs";
+import {special} from "./maneuvers.mjs";
 import {checkAid} from "./dying.mjs";
 import {ruleFor} from "./automation.mjs";
 import {naturalSpeed,sequence} from "./monster.mjs";
@@ -9,7 +12,7 @@ const gm=()=>game.user===game.users?.activeGM;
 const state=b=>b?.started&&b.getFlag?.(ns,"roundState");
 const check=(v,msg)=>{if(!v)throw Error(msg)};
 const warn=e=>ui.notifications.warn(e.message);
-const times={"Shout":4,"Fire Storm":7,"Power Word, Stun":1,"Glitterdust":2,"Hold Monster":5,"Ice Storm":4,"Burning Hands":1,"Cone of Cold":5,"Flame Strike":8,"Fear":4,"Magic Missile":1,"Shield":1,"Sleep":1,"Charm Person":1,"Invisibility":2,"Mirror Image":2,"Blur":2,"Haste":3,"Slow":3,"Fireball":3,"Lightning Bolt":3,"Cure Light Wounds":5,"Cure Serious Wounds":7,"Cure Critical Wounds":8,"Heal":9};
+const times={"Dispel Magic":3,"Silence, 15' Radius":5,"Shout":4,"Fire Storm":7,"Power Word, Stun":1,"Glitterdust":2,"Hold Monster":5,"Ice Storm":4,"Burning Hands":1,"Cone of Cold":5,"Flame Strike":8,"Fear":4,"Magic Missile":1,"Shield":1,"Sleep":1,"Charm Person":1,"Invisibility":2,"Mirror Image":2,"Blur":2,"Haste":3,"Slow":3,"Fireball":3,"Lightning Bolt":3,"Cure Light Wounds":5,"Cure Serious Wounds":7,"Cure Critical Wounds":8,"Heal":9};
 const gear=a=>a.system.training.transformed?"natural":[worn(a,"weapon")?.id,worn(a,"ammo")?.id].join("/");
 function member(a,b=game.combat){
  if(!state(b))return;
@@ -35,7 +38,7 @@ export async function prepare(a,x,name){
   const result=await foundry.applications.api.DialogV2.prompt({
    window:{title:"Declare · "+name},
    content:(x.id?"<p>Enter the numeric casting time. For longer spells agree a modifier with the GM.</p>":'<label>Action<input name="description" maxlength="60" required></label>')+
-    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?times[name]??ruleFor(x.id)?.time??"":0)+'"></label>',
+    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?(name==="Dispel Magic"&&!x.id.startsWith("wizard.")?6:times[name])??ruleFor(x.id)?.time??"":0)+'"></label>',
    ok:{label:"Declare",callback:(_,btn)=>{const f=btn.form.elements;return [f.modifier.valueAsNumber,f.description?.value.trim()??""]}},rejectClose:false});
   if(!result)return null;
   [time,label]=result;
@@ -44,6 +47,19 @@ export async function prepare(a,x,name){
 }
 export function route(a,x,tokens,name,author,resolve){
  const c=member(a),b=c?.parent,s=state(b);
+ if(x.id){
+  checkCasting(a,name,String(x.id).split(".")[0],x.id);
+  if(x.counter)check(name==="Dispel Magic"&&c&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid&&member(tokens[0].actor),"Counterspell needs a different combatant and Dispel Magic.");
+ }
+ if(x.breath){
+  check(name==="Attack"&&gm()&&author===game.user.id&&!x.routine&&!x.technique&&!x.pursuit&&!x.extra&&tokens.length&&tokens.every(t=>t.actor.uuid!==a.uuid),"GM breath attack only.");
+  breathPlan(a);
+  check(!game.combat?.started||c&&s.open&&x.declare===s.key,"Declare breath before turns.");
+ }
+ const move=special(a,x,tokens);
+ if(move&&game.combat?.started&&["shield","parry","dual"].includes(x.technique))check(c&&s.open&&x.declare===s.key,"Declare this maneuver before turns.");
+ if(move&&game.combat?.started&&!c)throw Error("Add the actor to this combat first.");
+ if(plan(c)?.x?.technique==="parry")throw Error("Parrying this round.");
  if(name==="First Aid"){
   checkAid(a,tokens);
   check(!a.system.training.bedDays&&!immobile(a)&&!afraid(a),"Unable to give First Aid.");
@@ -80,20 +96,21 @@ export function route(a,x,tokens,name,author,resolve){
     if(x.brace)check(w&&/spear|pike|halberd|glaive|ranseur|partisan|trident|polearm|bardiche|voulge|guisarme|bill-guisarme|spetum|fork/i.test(w.name),"Equip a suitable spear or polearm first.");
    }
    if(x.retreat)x={...x,time:0,label:x.retreat+" · MV "+movement(a,x.retreat)+(x.retreat==="Flee"?" · free rear attacks":"")};
-   const speed=x.routine?naturalSpeed(a):attack?Number(a.system.combat.weaponSpeed):x.time;
+   const speed=move?move.speed:x.routine||x.breath?naturalSpeed(a):attack?Number(a.system.combat.weaponSpeed):x.time;
    check(Number.isInteger(speed)&&speed>=(other?-99:0)&&speed<=99,"Invalid speed or casting time.");
    const mod=speed+Number(a.system.combat.initiativeModifier);
    check(Number.isInteger(mod),"Invalid initiative modifier.");
    const roll=await new Roll("1d10 + ("+mod+")").evaluate();
-   const label=name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?"Charge MV "+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
-   const data={key:s.key,round:b.round,status:"pending",x,author,label,gear:x.routine?JSON.stringify(sequence(a)):attack?gear(a):null,
-    targets:tokens.map(t=>[t.id,t.actor.uuid]),speed,mod,total:roll.total};
+   const label=x.breath?"Breath - "+breathPlan(a).shape:x.counter?"Counterspell":move?move.label:name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?"Charge MV "+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
+   const data={key:s.key,round:b.round,status:"pending",x,author,label,gear:x.breath?JSON.stringify(breathPlan(a)):x.routine?JSON.stringify(sequence(a)):attack?gear(a):null,
+    shieldId:move?.shield,targets:tokens.map(t=>[t.id,t.actor.uuid]),speed,mod,total:roll.total};
    await c.update({initiative:roll.total,[path]:JSON.stringify(data)},{turnEvents:false});
    return roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML("Initiative · "+label),
     ...(c.hidden?{whisper:[game.user.id]}:{})});
   });
   check(!x.declare&&name!=="Other","Declarations closed.");
   const p=plan(c);
+  check(!p?.x.breath||x.pursuit||x.extra,"Breath used this round.");
   check(!p?.x.routine||x.pursuit||x.extra,"Full attack already declared this round.");
   check(!p?.x.charge||x.pursuit,"Charge already declared this round.");
   if(!game.users.get(author)?.isGM)check(c===b.combatant&&(!p||p.status==="done"&&p.x.name==="Attack"&&name==="Attack"),"Wait for your declared turn or ask the GM.");
@@ -124,8 +141,13 @@ export async function execute(b,resolve){
   if(c!==b.combatant||state(b)?.key!==p.key||c.getFlag(ns,"plan")!==raw||c.defeated)return;
   const user=game.users.get(p.author);
   check(user&&a.testUserPermission(user,"OWNER"),"Declaration owner changed.");
+  if(p.x.id){
+   const reason=castingBlock(a,requirements(p.x.counter?"Dispel Magic":p.label,String(p.x.id).split(".")[0],p.x.id));
+   if(reason){await interrupt(a);return ChatMessage.create({content:foundry.utils.escapeHTML(reason)})}
+  }
+  if(p.x.technique==="shield")check(worn(a,"shield")?.id===p.shieldId,"Restore the declared shield.");
   check(!p.x.routine||naturalSpeed(a)===p.speed,"Restore declared size or clear this action.");
-  check(p.gear===null||(p.x.routine?JSON.stringify(sequence(a)):gear(a))===p.gear,"Restore declared equipment or clear this action.");
+  check(p.gear===null||(p.x.breath?JSON.stringify(breathPlan(a)):p.x.routine?JSON.stringify(sequence(a)):gear(a))===p.gear,"Restore declared equipment or clear this action.");
   check(!immobile(a)&&(!afraid(a)||p.x.name==="Other"),"Unable to act. Clear or retry after recovery.");
   acting=c;
   try{

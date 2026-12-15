@@ -62,7 +62,35 @@
 <div class="row"><label>Critical anatomy<select data-field="training.criticalBody">{{#each bodies}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label><label><input type="checkbox" data-field="monster.bloodless" {{#if base.monster.bloodless}}checked{{/if}}> No bleeding</label><label><input type="checkbox" data-field="monster.ignoreInjury" {{#if base.monster.ignoreInjury}}checked{{/if}}> Ignore injuries</label></div>
 <div class="row"><button type="button" data-cmd="monster" data-arg="roll" {{#unless monster.formula}}disabled{{/unless}}>Roll HP · {{#if monster.formula}}{{monster.formula}}{{else}}Set HD{{/if}}</button>
 <label><input type="checkbox" data-field="monster.rollOnDrop" {{#if base.monster.rollOnDrop}}checked{{/if}}> Roll HP for new unlinked tokens</label></div>
+<h2>Monster automation</h2>
+<div class="pair">
+<label>Regeneration (HP per round)<input type="number" min="0" max="9999" data-field="monster.regen" value="{{base.monster.regen}}"></label>
+<label>Morale at HP % (0 = manual)<input type="number" min="0" max="100" data-field="monster.moraleAt" value="{{base.monster.moraleAt}}"></label>
+</div>
+<div class="row"><button type="button" data-cmd="monsterMorale">Check morale</button>{{#if monster.routed}}<strong>Retreating</strong><button type="button" data-cmd="rally">Rally</button>{{/if}}</div>
+<small>Checks once when entering low HP at the start of a round. Routed monsters flee. Move tokens manually. Regeneration requires positive HP.</small>
+<div class="pair">
+<label>Minimum magic bonus to hit<input type="number" min="0" max="10" data-field="monster.minimumMagic" value="{{base.monster.minimumMagic}}"></label>
+<label>Natural attacks count as +<input type="number" min="0" max="10" data-field="monster.naturalMagic" value="{{base.monster.naturalMagic}}"></label>
+</div>
+<div class="row"><b>Immune to</b>
+<label><input type="checkbox" data-field="monster.immuneB" {{#if base.monster.immuneB}}checked{{/if}}>Bludgeoning</label>
+<label><input type="checkbox" data-field="monster.immuneP" {{#if base.monster.immuneP}}checked{{/if}}>Piercing</label>
+<label><input type="checkbox" data-field="monster.immuneS" {{#if base.monster.immuneS}}checked{{/if}}>Slashing</label></div>
+<h2>Breath weapon</h2>
+<label><input type="checkbox" data-field="monster.breathEnabled" {{#if base.monster.breathEnabled}}checked{{/if}}>Enable breath attack</label>
+{{#if base.monster.breathEnabled}}
+<div class="pair">
+<label>Shape<select data-field="monster.breathShape">{{#each monster.shapes}}<option {{#if selected}}selected{{/if}}>{{k}}</option>{{/each}}</select></label>
+<label>Damage<input type="text" data-field="monster.breathDamage" value="{{base.monster.breathDamage}}"></label>
+<label>Length or radius (ft)<input type="number" min="1" max="1000" data-field="monster.breathLength" value="{{base.monster.breathLength}}"></label>
+<label>End width (ft)<input type="number" min="1" max="500" data-field="monster.breathWidth" value="{{base.monster.breathWidth}}"></label>
+<label>Breath save bonus<input type="number" min="-99" max="99" data-field="monster.breathSave" value="{{base.monster.breathSave}}"></label>
+<button type="button" data-cmd="breath">Preview breath</button></div>
+<small>Target one token to aim. The circle centers on that token. Shared damage, half on save. Uses the round's attack.</small>
+{{/if}}
 <h2>Natural attacks</h2>
+<label>Natural reach (ft)<input type="number" min="0" data-field="training.naturalReach" value="{{s.training.naturalReach}}"></label>
 {{#if monster.count}}
 <div class="monster-attack"><b>Attack</b><b>Count</b><b>To hit</b><b>Damage</b><span></span></div>
 {{#each monster.rows}}
@@ -76,6 +104,11 @@
 <div class="monster-proc"><label>On hit<select data-index="{{@index}}" data-strike="effect"><option value="">None</option>{{#each choices}}<option value="{{k}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
 <label>Rounds<input type="number" min="0" max="9999" data-index="{{@index}}" data-strike="rounds" value="{{rounds}}"></label>
 <label>Save modifier<input type="number" min="-99" max="99" data-index="{{@index}}" data-strike="saveMod" value="{{saveMod}}"></label></div>
+{{#if effect}}<div class="row">
+<label><input type="checkbox" data-index="{{@index}}" data-strike="allowSave" {{#if allowSave}}checked{{/if}}>Allow saving throw</label>
+{{#if poison}}<label>Poison damage on failure<input data-index="{{@index}}" data-strike="poisonDamage" value="{{poisonDamage}}"></label>{{/if}}
+{{#if draining}}<label>Drain amount<input type="number" min="1" max="25" data-index="{{@index}}" data-strike="drain" value="{{drain}}"></label>{{/if}}
+<small>0 rounds = until removed. Disease and drain use the death save.</small></div>{{/if}}
 {{/each}}
 {{else}}<p>Add a row for each different attack. For example, enter Claw twice using Count 2, then Bite with Count 1.</p>{{/if}}
 <div class="row"><button type="button" data-cmd="monster" data-arg="add">+ Add attack</button>
@@ -231,7 +264,7 @@
 </section>
 <section data-page="Combat">
 {{#if prone}}<div class="ailment"><strong>Prone</strong><button type="button" data-cmd="stand">Stand Up</button></div>{{/if}}
-<div class="row"><button type="button" data-cmd="firstAid">First Aid</button><small>Target one other bleeding character. {{#if play.combat}}Declare now, stabilize on your turn. Normal initiative.{{else}}Stabilize immediately.{{/if}} No HP restored.</small></div>
+<div class="row"><button type="button" data-cmd="firstAid">First Aid</button><small>Target one ally. {{#if play.combat}}Normal initiative. {{/if}}Stabilize a dying ally or bind one external wound. No HP restored.</small></div>
 {{#if play.combat}}
 <h2>Maneuvers</h2>
 <div class="row"><label>Attack maneuver<select data-input="maneuver"><option value="">Normal attack</option><option value="charge">Charge · MV {{play.chargeMV}}</option><option value="brace">Set vs charge</option>{{#if play.gm}}<option value="pursuit">Free rear attack vs fleeing target</option>{{/if}}</select></label>
@@ -305,7 +338,31 @@
 <div class="row"><label><input type="checkbox" data-deny-dex> Deny DEX bonus</label>{{#unless weapon}}<label><input type="checkbox" data-str-bow> Bow fitted for STR</label>{{/unless}}<label><input type="checkbox" data-ignore-shield> Ignore equipped shield</label><label><input type="checkbox" data-rear> Outside frontal arc</label>
 <label><input type="checkbox" data-projectile> Thrown / other projectile</label>
 <label><input type="checkbox" data-enchanted> Magical or large missile</label></div>
-<button type="button" data-cmd="attack">Attack · auto damage on hit</button>
+{{#if battlefield.enabled}}
+<details><summary>Battlefield &middot; facing, elevation and cover</summary>
+<div class="pair"><label>Approach<select data-input="side"><option value="auto">{{#if battlefield.facing}}Token rotation{{else}}Front by default{{/if}}</option><option value="front">Front</option><option value="left">Left flank</option><option value="right">Right flank</option><option value="rear">Rear</option></select></label>
+<label>Ground<select data-input="height"><option value="auto">Token elevation</option><option value="higher">Higher (+1)</option><option value="level">No bonus</option></select></label></div>
+<label>Missile protection<select data-input="screen"><option value="">Clear</option><option value="c25">Cover 25% (-2)</option><option value="c50">Cover 50% (-4)</option><option value="c75">Cover 75% (-7)</option><option value="c90">Cover 90% (-10)</option><option value="full">Full cover</option><option value="h25">Concealment 25% (-1)</option><option value="h50">Concealment 50% (-2)</option><option value="h75">Concealment 75% (-3)</option><option value="h90">Concealment 90% (-4)</option></select></label>
+<small>Automatic reach and range use the scene grid. Set cover manually. {{#if battlefield.friendly}}Friendly fire is on. Use Called Shot to avoid hitting an ally.{{/if}}</small>
+</details>{{/if}}
+<h3>Combat maneuvers</h3>
+{{#if moves.hold}}<p><strong>{{moves.hold}}</strong> &middot; MV 0</p>{{/if}}
+<label>Action<select data-input="technique">
+<option value="">Standard attack</option>
+<option value="called">Called Shot</option><option value="disarm">Disarm</option><option value="trip">Trip</option>
+<option value="shield">Shield Punch</option>{{#if play.combat}}<option value="parry">Parry</option>{{/if}}
+<option value="dual">Two-Weapon Fighting</option><option value="grapple">Grapple</option>
+<option value="lock">Wrestling &middot; Lock</option><option value="escape">Wrestling &middot; Escape</option><option value="release">Release hold</option>
+</select></label>
+<div data-move="called" hidden><label>Aim at<select data-input="region">{{#each moves.regions}}<option>{{this}}</option>{{/each}}</select></label><small>Attack -4, initiative +1. Arms and legs correspond to front and hind limbs on beasts.</small></div>
+<div data-move="dual" hidden><label>Off hand<select data-input="offhand">{{#each moves.offhands}}<option value="{{id}}">{{name}}</option>{{else}}<option value="">No eligible weapon</option>{{/each}}</select></label><small>Equip the main weapon only. Carry a smaller weapon or dagger outside a bag. No shield.</small></div>
+<div data-move="trip" hidden><div class="row"><label><input type="checkbox" data-input="stationary">Stationary</label><label><input type="checkbox" data-input="quadruped">4+ legs</label><label><input type="checkbox" data-input="unaware">Unaware</label></div></div>
+<small data-move="disarm" hidden>Opposed attack rolls against AC 0 and AC 4. A dropped weapon goes to Ground.</small>
+<small data-move="shield" hidden>Replace one attack with a 1d3 shield punch. Lose shield defense for this round.</small>
+<small data-move="parry" hidden>Full round defense. No target, movement, attacks or casting.</small>
+<small data-move="grapple" hidden>Free both hands. Target one opponent. On success both have MV 0.</small>
+<small data-move="lock escape release" hidden>Target your wrestling partner.</small>
+<button type="button" data-cmd="attack">Attack &middot; auto damage on hit</button>
 {{#if feat.thief}}<h2>Backstab</h2>{{/if}}
 {{#if feat.thief}}<div class="pair"><label>Base damage rolled<input type="number" min="1" data-input="baseDamage"></label><label>Other bonuses<input type="number" value="0" data-input="flatDamage"></label></div><button type="button" data-cmd="backDamage">Calculate backstab</button>{{/if}}
 <h2>Conditions and defenses</h2>
@@ -327,6 +384,10 @@
 {{#each saves}}<label class="row">{{label}}<input type="number" data-field="combat.saves.{{key}}" value="{{value}}"></label>{{/each}}
 </section>
 <section data-page="Magic">
+<h2>Active spells</h2>
+{{#each activeSpells}}<div class="row"><span><strong>{{name}}</strong>{{#if focus}} &middot; Concentrating{{/if}} {{left}}<br><small>{{targets}}</small></span><button type="button" data-cmd="dismissSpell" data-arg="{{id}}">End spell</button></div>{{else}}<small>No sustained spells</small>{{/each}}
+<div class="row"><label><input type="checkbox" data-field="magic.silenced" {{#if s.magic.silenced}}checked{{/if}}> Silenced (V)</label><label><input type="checkbox" data-field="magic.bound" {{#if s.magic.bound}}checked{{/if}}> Hands bound (S)</label><label><input type="checkbox" data-field="magic.missingMaterials" {{#if s.magic.missingMaterials}}checked{{/if}}> No materials (M)</label></div>
+<small>Damage or casting another spell ends concentration. Materials are checked for availability only.</small>
 <h2>Spell preparation</h2>{{#if magic.spec}}<p>One extra slot per level requires {{magic.spec}} (*). Choose the printed school when learning.</p>{{/if}}
 {{#if magic.books.length}}
 <div class="rest-status"><strong>{{magic.ready}} / {{magic.limit}} memorized</strong>
@@ -358,9 +419,9 @@
 <button type="button" data-magic="memorize" data-list="{{key}}" {{#if full}}disabled{{/if}}>Memorize</button></div>
 {{else}}<p>Learn a spell in the spellbook above.</p>{{/if}}{{/if}}
 {{#each prepared}}
-<div class="row"><span>{{name}} <b>× {{qty}}</b>{{#if hint}}<br><small>{{hint}}</small>{{/if}}</span>
+<div class="row"><span>{{name}} <small>{{components}}{{#if focus}} &middot; Concentration{{/if}}</small> <b>× {{qty}}</b>{{#if hint}}<br><small>{{hint}}</small>{{/if}}</span>
 {{#if @root.magic.open}}<button type="button" data-magic="unprepare" data-id="{{id}}" aria-label="Remove one {{name}}">−</button>
-{{else}}{{#if configurable}}<button type="button" data-magic="configure" data-id="{{id}}">Rule</button>{{/if}}{{#if area}}<button type="button" data-magic="area" data-id="{{id}}">Area</button>{{/if}}<button type="button" data-magic="cast" data-id="{{id}}">{{#if auto}}Cast{{else}}Resolve with GM{{/if}}</button>{{/if}}</div>
+{{else}}{{#if @root.play.gm}}<button type="button" data-magic="casting" data-id="{{id}}">V/S/M</button>{{/if}}{{#if counter}}<button type="button" data-magic="counter" data-id="{{id}}">Counterspell</button>{{/if}}{{#if configurable}}<button type="button" data-magic="configure" data-id="{{id}}">Rule</button>{{/if}}{{#if area}}<button type="button" data-magic="area" data-id="{{id}}">Area</button>{{/if}}<button type="button" data-magic="cast" data-id="{{id}}">{{#if auto}}Cast{{else}}Resolve with GM{{/if}}</button>{{/if}}</div>
 {{/each}}
 </article>
 {{else}}No spell levels available at this ability score.{{/each}}

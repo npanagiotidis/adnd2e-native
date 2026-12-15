@@ -19,6 +19,7 @@ export function findMember(a){
 export function stance(c){
  if(!c?.parent?.started)return "";
  const p=plan(c),s=flag(c,"tactics");
+ if(c.actor?.system?.monster?.rout&&c.actor.system.monster.rout===c.parent.id)return "Flee";
  if(s?.key===data(c.parent)?.key&&s?.round===c.parent.round)return s.kind;
  if(flag(c,"routed"))return "Flee";
  if(p?.x?.charge&&p.x.name==="Attack")return "Charge";
@@ -100,6 +101,7 @@ export async function manage(c){
  return queue(async()=>{
   guard(b,key);
   check(b.combatants.get(c.id)===c,"Combatant changed.");
+  if(b.id&&c.actor?.system?.monster?.rout===b.id&&kind==="clear")await c.actor.update({"system.monster.rout":""});
   const patch={[prefix+"routed"]:kind==="Flee",[prefix+"tactics"]:["Withdraw","Surprised"].includes(kind)?setState(b,kind):null};
   if((kind!=="clear"&&plan(c)?.status==="pending")||(kind==="clear"&&plan(c)?.x?.retreat))Object.assign(patch,{[prefix+"plan"]:null,...(data(b).open?{initiative:null}:{})});
   await c.update(patch,{turnEvents:false});

@@ -1,3 +1,4 @@
+import {plan,findMember} from "./tactics.mjs";
 import {damagePlan} from "./criticals.mjs";
 import {onGround,validateStack} from "./load.mjs";
 import {classLevel} from "./core.mjs";
@@ -61,18 +62,23 @@ export async function equip(a,id){
  }
  await a.updateEmbeddedDocuments("Item",updates);
 }
+export function parryBonus(a){
+ const c=a.system.identity,warrior=c.className.split("/").some(v=>["Fighter","Paladin","Ranger"].includes(v));
+ return Math.floor((a.system.training.hd||c.level||1)/2)+Number(warrior);
+}
 export function equipmentAC(a,includeDex=true,opts={}){
  const dex=includeDex?defense(a):0;
  const item=worn(a,"armor");
- const base=a.system.combat.armorClass;
+ const tech=globalThis.game?.combat?.started?plan(findMember(a))?.x?.technique:null;
+ const base=a.system.combat.armorClass-(tech==="parry"?parryBonus(a):0);
  if(a.system.training.transformed)return base+dex;
  const shield=worn(a,"shield"),weapon=worn(a,"weapon");
- const bonus=!shield||opts.rear||opts.ignoreShield||weapon&&conflict(shield,weapon)?0:
+ const bonus=tech==="shield"||!shield||opts.rear||opts.ignoreShield||weapon&&conflict(shield,weapon)?0:
   shield.system.armorValue+Number(shield.system.shield==="Body"&&!!opts.projectile);
  return dex+base-bonus+(opts.deferLoad?0:a.system.combat.loadAC??0)+(item?item.system.armorValue-a.toObject().system.combat.armorClass:0);
 }
-export async function weaponDamage(a,mode,fallback,reduce=false,opts={}){
- const weapon=opts.naturalStrike?fallback:a.system.training.transformed?{name:"Natural attack",system:{damageRoll:a.system.training.formDamage,damageBonus:0}}:worn(a,"weapon")??fallback;
+export async function weaponDamage(a,mode,fallback,reduce=false,opts={},usedWeapon=null){
+ const weapon=usedWeapon??(opts.naturalStrike?fallback:a.system.training.transformed?{name:"Natural attack",system:{damageRoll:a.system.training.formDamage,damageBonus:0}}:worn(a,"weapon")??fallback);
  const {damage,ammo,large}=opts.resolved??profile(a,weapon??{system:{}},opts.target);
  if(!weapon||!validDamage(damage))throw Error("Equip a weapon with a valid damage roll.");
  const c=a.system.identity;

@@ -1,3 +1,4 @@
+import {requirements,configureCasting} from "./casting.mjs";
 import {areaShapes,compileRule,configureRule,ruleFor,ruleHint} from "./automation.mjs";
 import {restPatch} from "./party.mjs";
 import {classLevel} from "./core.mjs";
@@ -82,7 +83,7 @@ export function magicView(a){
    const known=available.filter(e=>!wizard||m.known.includes(e.id)&&(!bonus||choices.some(c=>!c.barred&&m.schools.includes(e.id+"="+c.i))));
    const prepared=known.filter(e=>m.prepared.includes(e.id)).map(e=>{
     const builtin=automatic(e.name),rule=!builtin&&ruleFor(e.id);
-    return {...e,auto:builtin||!!rule,configurable:!builtin&&game.user.isGM,area:Object.hasOwn(areaShapes,e.name),
+    return {...e,...requirements(e.name,e.kind,e.id),counter:e.name==="Dispel Magic",auto:builtin||!!rule,configurable:!builtin&&game.user.isGM,area:Object.hasOwn(areaShapes,e.name),
      hint:rule?ruleHint(compileRule(rule,sourceSpell(a,e.kind))):castHint(e.name,e.kind),qty:count(m.prepared,e.id)};
    });
    const used=prepared.reduce((sum,e)=>sum+e.qty,0);
@@ -159,10 +160,11 @@ export async function spellAction(a,cmd,id,damage,school,rear=false){
   const index=prepared.indexOf(id);
   if(index<0)throw Error("No prepared copy.");
   prepared.splice(index,1);
+  if(cmd==="casting")return await configureCasting(spell);
   if(cmd==="configure"&&game.user.isGM&&!automatic(spell.name))return await configureRule(spell,sourceSpell(a,spell.kind));
   if(cmd==="unprepare"&&m.open)return await update({prepared});
-  if(!["cast","area"].includes(cmd)||m.open||view.over)throw Error("Finish preparation before casting.");
-  return await dispatch(a,{id,damage,rear},cmd==="area");
+  if(!["cast","area","counter"].includes(cmd)||m.open||view.over)throw Error("Finish preparation before casting.");
+  return await dispatch(a,{id,damage,rear,counter:cmd==="counter"},cmd==="area");
  }finally{busy.delete(a.uuid)}
 }
 

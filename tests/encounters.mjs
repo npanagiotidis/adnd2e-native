@@ -60,7 +60,7 @@ await resume(combat.id,record().batch);
 assert.equal(record().status,"paid");assert.equal(a.system.identity.experience,43);
 assert.deepEqual(a.system.identity.paths.map(p=>p.xp),[21,21]);
 assert.equal(b.system.identity.experience,42);
-assert.equal(messages.length,1);
+assert.equal(messages.length,2);assert.deepEqual(messages[0].whisper,[gm.id]);assert.match(messages[0].content,/85 XP/);
 await assert.rejects(award(),/Already/);
 hooks.deleteCombat(combat);await queue(()=>{});assert.equal(record().status,"paid");
 b.system.identity.experience++;

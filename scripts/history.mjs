@@ -2,11 +2,11 @@
 const ns="adnd2e-native";
 import {queue} from "./queue.mjs";
 export {queue};
-const fields=["training.exceptional","magic.known","magic.schools","training.initialCon","training.revived","training.conLoss","training.failedRevival","training.bedDays","resources.hitPoints.value","training.round","training.strikes","training.used","training.weekly","training.song","training.magicalYears","magic.prepared"];
+const fields=["monster.tickCombat","monster.tickRound","monster.wasLow","monster.rout","magic.focus","training.reactionRound","training.reactions","training.exceptional","magic.known","magic.schools","training.initialCon","training.revived","training.conLoss","training.failedRevival","training.bedDays","resources.hitPoints.value","training.round","training.strikes","training.used","training.weekly","training.song","training.magicalYears","magic.prepared"];
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function snapshot(a){
  const data=a.toObject().system;
- const values=Object.fromEntries(fields.map(k=>[k,foundry.utils.getProperty(data,k)]));
+ const values=Object.fromEntries(fields.map(k=>[k,k.startsWith("monster.")&&!data.monster?undefined:foundry.utils.getProperty(data,k)]));
  const effects=new Map(a.effects.map(e=>{
   const raw=e.toObject();
   delete raw._stats;
@@ -30,17 +30,19 @@ function diff(actor,before){
  return edits.length||effects.length||ammo.length||weapons.length||declarations.length?{uuid:actor.uuid,edits,effects,ammo,weapons,declarations}:null;
 }
 // Only one tracked operation runs at a time in the GM queue.
-let links;
+let links,include;
+export function includeActor(actor){include?.(actor)}
 export function linkSaveCard(ref){links?.push(ref)}
 export function tracked(a,tokens,name,fn){
  if(!game.user.isGM)return fn();
  return queue(async()=>{
   const actors=[...new Map([a,...tokens.map(t=>t.actor)].map(v=>[v.uuid,v])).values()];
   const before=actors.map(snapshot);
+  include=actor=>{if(!actors.some(v=>v.uuid===actor.uuid)){actors.push(actor);before.push(snapshot(actor))}};
   links=[];
   try{return await fn()}
   finally{
-   const cards=links;links=null;
+   const cards=links;links=null;include=null;
    const changes=actors.map((v,i)=>diff(v,before[i])).filter(Boolean);
    if(changes.length||cards.length){
     const label=a.name+" · "+name+" → "+actors.filter(v=>changes.some(c=>c.uuid===v.uuid)).map(v=>v.name).join(", ");

@@ -72,7 +72,7 @@ const speeds={m0:0,m2:1/2,m3:1/3,m4:1/4,m6:2/3};
 const durations={h4:["1d4",60],h24:["2d4",60],d6:["1d6",1440],t10:["1d10",10],t20:["2d10",10]};
 const kinds={B:"Bludgeoning",P:"Piercing",S:"Slashing"};
 export const bodies=["Auto","Humanoid","Animal","Monster","Animal (serpentine)","Monster (serpentine)"];
-function anatomy(a){
+export function anatomy(a){
  const {criticalBody,creature}=a.system.training;
  if(bodies.slice(1).includes(criticalBody))return criticalBody;
  if(a.type==="character"||/^(Orc|Half-Orc|Goblin|Hobgoblin|Kobold|Gnoll|Bugbear|Ogre|Troll|Ogre mage|Giant|Titan|Dwarf|Gnome|Humanoid)$/.test(creature))return "Humanoid";

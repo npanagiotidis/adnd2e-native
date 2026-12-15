@@ -1,3 +1,4 @@
+import {bandageTarget,bandage,hasBleeding} from "./treatment.mjs";
 import {tracked} from "./history.mjs";
 const ns="adnd2e-native",hpPath="system.resources.hitPoints.value";
 const flag=(e,k)=>e.getFlag(ns,k);
@@ -51,7 +52,11 @@ async function bleed(a,grant,markDeath,combat,round){
 export function checkAid(helper,tokens){
  if(tokens.length!==1||!tokens[0].actor||tokens[0].actor.uuid===helper.uuid)throw Error("Target one other bleeding character.");
  const patient=tokens[0].actor;
- if(!woundView(patient)?.dying||patient.system.resources.hitPoints.value<=-10)throw Error("Target a bleeding character at 0 to -9 HP.");
+ if(!isDead(patient)&&patient.system.resources.hitPoints.value>0&&hasBleeding(patient)){
+  if(bandageTarget(helper,patient))return patient;
+  throw Error("Severe bleeding requires Healing proficiency. Internal bleeding requires magic or GM treatment.");
+ }
+ if(!woundView(patient)?.dying||patient.system.resources.hitPoints.value<=-10)throw Error("Target a bleeding character or a dying ally at 0 to -9 HP.");
  return patient;
 }
 // The action already runs inside the declaration history transaction.
@@ -59,6 +64,7 @@ export async function firstAid(helper,tokens,grant){
  if(!game.user.isGM)throw Error("An active GM is required.");
  let patient;
  try{patient=checkAid(helper,tokens)}catch(e){return announce(helper,"First Aid - no longer applicable. No change.")}
+ if(!woundView(patient)?.dying)return bandage(helper,patient);
  await setWound(patient,true,grant);
  await announce(helper,"First Aid - stabilized "+patient.name);
 }

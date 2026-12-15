@@ -1,3 +1,8 @@
+import {monsterControl} from "./play.mjs";
+import {activeSpells,dismiss} from "./casting.mjs";
+import {battlefieldView} from "./battlefield.mjs";
+import {maneuverView} from "./maneuvers.mjs";
+import {setBleeding} from "./treatment.mjs";
 import {bodies} from "./injuries.mjs";
 import {manageConditions} from "./condition-panel.mjs";
 import {monsterView,editMonster} from "./monster.mjs";
@@ -144,7 +149,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    bodies:bodies.map(name=>({name,selected:name===s.training.criticalBody})),
    sizes:["T","S","M","L","H","G"].map(name=>({name,selected:name===s.training.size})),
    load:rules(a),npc:a.type==="npc",catalog:catalog.map(({name,type,system:v},index)=>({index,label:name+(v.quantity?" × "+v.quantity:"")+" · "+v.price*(v.quantity??1)/100+" gp"+(v.damageRoll?" · "+v.damageRoll+" / "+v.damageLarge:type==="armor"?" · "+(v.shield?"shield +":"AC ")+v.armorValue:"")})).sort((a,b)=>a.label.localeCompare(b.label)),
-   prof:proficiencyView(a),ab:abilityView(a),wornAC:equipmentAC(a),weapon:worn(a,"weapon")?.name,armor:worn(a,"armor")?.name,feat:features(a),play:playView(a),summoned:s.training.summoned==="Yes",magic:magicView(a),bookOpen:this.bookOpen,person:a.name,portrait:a.img,editable:this.isEditable,
+   battlefield:battlefieldView(),activeSpells:activeSpells(a),moves:maneuverView(a),prof:proficiencyView(a),ab:abilityView(a),wornAC:equipmentAC(a),weapon:worn(a,"weapon")?.name,armor:worn(a,"armor")?.name,feat:features(a),play:playView(a),summoned:s.training.summoned==="Yes",magic:magicView(a),bookOpen:this.bookOpen,person:a.name,portrait:a.img,editable:this.isEditable,
    monster,pages:(monster?["Monster",...tabs]:tabs).map(name=>({name,current:this.page===name})),
    races:Object.keys(races).map(n=>select(n,raceIssue(base.abilities,n))),
    classes:options(base.abilities,id.race,id.alignment).map(c=>({...select(c.name,c.issue),limit:c.limit})),
@@ -178,7 +183,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
     return;
    }
    if(el.dataset.strike&&this.isEditable){
-    try{await editMonster(this.document,"change",Number(el.dataset.index),el.dataset.strike,el.type==="number"?el.valueAsNumber:el.value)}
+    try{await editMonster(this.document,"change",Number(el.dataset.index),el.dataset.strike,el.type==="checkbox"?el.checked:el.type==="number"?el.valueAsNumber:el.value)}
     catch(err){warn(err.message);this.render({force:true})}
     return;
    }
@@ -210,6 +215,16 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
     else await this.document.update({["system."+key]:val});
    }catch(err){warn(err.message);this.render({force:true})}
   };
+  const technique=root.querySelector('[data-input="technique"]');
+  if(technique){
+   const sync=()=>{
+    for(const node of root.querySelectorAll("[data-move]"))node.hidden=!node.dataset.move.split(" ").includes(technique.value);
+    const button=root.querySelector('[data-cmd="attack"]');
+    button.textContent=technique.value?"Use "+technique.selectedOptions[0].textContent:"Attack - auto damage on hit";
+   };
+   technique.addEventListener("change",sync);
+   sync();
+  }
   root.onclick=async e=>{
    const btn=e.target.closest("button");if(!btn)return;
    const {nav,cmd,arg,magic,list,id}=btn.dataset;
@@ -220,6 +235,8 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    this.busy=true;
    try{
     if(cmd==="monster")return await editMonster(a,arg,Number(btn.dataset.index));
+    if(cmd==="monsterMorale"||cmd==="rally")return await monsterControl(a,cmd);
+    if(cmd==="breath")return await dispatch(a,{name:"Attack",breath:true});
     if(cmd==="routine"){
      if(!game.user.isGM||blocked(a))return warn("GM only. Check active conditions.");
      return await dispatch(a,{name:"Attack",routine:true,bonus:0,ac:10,mode:"",weapon:"Melee"});
@@ -302,6 +319,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
      const goal=act?Number(act.trait):score(a,arg),roll=await die(act?"1d6":"1d20");
      await post(a,roll,(act?.label??arg)+" ≤ "+goal+(roll.total<=goal?" • Success":" • Failure"));
     }
+    if(cmd==="dismissSpell")return await dismiss(a,arg);
     if(magic){
      const pick=list?root.querySelector('[data-pick="'+list+'"]').value:id;
      const damage=root.querySelector('[data-input="damage"]')?.valueAsNumber??0;
@@ -309,8 +327,8 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
     }
     if(cmd==="attack"){
      const value=k=>root.querySelector('[data-input="'+k+'"]')?.value;
-     const maneuver=value("maneuver");
-     return await dispatch(a,{name:"Attack",charge:maneuver==="charge",brace:maneuver==="brace",pursuit:maneuver==="pursuit",mode:value("mode"),ac:number("ac"),bonus:number("bonus"),
+     const maneuver=value("maneuver"),checked=k=>!!root.querySelector("[data-input="+k+"]")?.checked;
+     return await dispatch(a,{name:"Attack",side:value("side"),height:value("height"),screen:value("screen"),technique:value("technique"),region:value("region"),offhand:value("offhand"),stationary:checked("stationary"),quadruped:checked("quadruped"),unaware:checked("unaware"),charge:maneuver==="charge",brace:maneuver==="brace",pursuit:maneuver==="pursuit",mode:value("mode"),ac:number("ac"),bonus:number("bonus"),
       pointBlank:value("pointBlank"),ignoreShield:!!root.querySelector("[data-ignore-shield]")?.checked,denyDex:!!root.querySelector("[data-deny-dex]")?.checked,strBow:!!root.querySelector("[data-str-bow]")?.checked,rear:!!root.querySelector("[data-rear]")?.checked,projectile:!!root.querySelector("[data-projectile]")?.checked,enchanted:!!root.querySelector("[data-enchanted]")?.checked,
       weapon:value("weapon"),kind:value("kind"),damageRoll:value("damageRoll")||"",extra:!!root.querySelector("[data-extra]")?.checked});
     }
@@ -319,7 +337,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
      const effect=a.effects.get(arg),injury=effect?.getFlag("adnd2e-native","injury");
      if(!injury)return;
      if(cmd==="healInjury")return effect.delete();
-     await effect.update({name:effect.name+" (bleeding stopped)","flags.adnd2e-native.injury.bleed":0});
+     await setBleeding(effect,0);
     });
     if(cmd==="effect")a.effects.get(arg)?.sheet.render(true);
     if(cmd==="toggle"){const effect=a.effects.get(arg);await effect.update({disabled:!effect.disabled})}

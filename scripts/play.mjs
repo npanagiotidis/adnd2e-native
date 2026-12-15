@@ -1,3 +1,7 @@
+import {aimBreath,resolveBreath,breathDamage,monsterRound,morale,strikeEffect,applyStrike} from "./monster-auto.mjs";
+import {checkCasting,breakFocus,startCast,managedGrant,dispel,dispelTarget,pendingCast} from "./casting.mjs";
+import {resolveSpecial,dualMods} from "./maneuvers.mjs";
+import {treatMagic,setBleeding} from "./treatment.mjs";
 import {caption,preview} from "./injuries.mjs";
 import {relocate} from "./load.mjs";
 import {publishSaves,registerSaves} from "./area-saves.mjs";
@@ -39,7 +43,7 @@ function effectTimer(rounds){
 async function grant(a,b,kind,name,changes=[],rounds=0,icon="icons/svg/aura.svg",statuses=[],extra={}){
  const current=active(b,kind);
  const {duration,start}=effectTimer(rounds);
- const data={name,img:icon,transfer:false,origin:a.uuid,flags:{[ns]:{kind,...extra}},system:{changes},start,duration,statuses:statuses.filter(id=>CONFIG.statusEffects.some(s=>s.id===id)),...visual(kind)};
+ const data={name,img:icon,transfer:false,origin:a.uuid,flags:{[ns]:{kind,spellCast:null,...extra}},system:{changes},start,duration,statuses:statuses.filter(id=>CONFIG.statusEffects.some(s=>s.id===id)),...visual(kind)};
  if(current)return current.update(data);
  return (await b.createEmbeddedDocuments("ActiveEffect",[data]))[0];
 }
@@ -59,8 +63,24 @@ async function remove(b,id){
 export function blocked(a){
  return unable(findMember(a))||a.system.training.bedDays>0||immobile(a)||afraid(a);
 }
+const monsterApi=()=>({save,stats:saveStats,grant,say,dice,adjust,interrupt,isDead,score:stat});
+export async function monsterControl(a,cmd){
+ requireThat(a.type==="npc"&&game.user===game.users.activeGM,"Active GM only.");
+ return tracked(a,[],cmd,()=>cmd==="rally"?a.update({"system.monster.rout":""}):morale(a,monsterApi()));
+}
+export async function opportunityAttack(a,target,at){
+ requireThat(!blocked(a),"Unable to react.");
+ const rows=a.system.training.transformed||worn(a,"weapon")?[null]:sequence(a);
+ for(const row of rows){
+  if(target.actor.system.resources.hitPoints.value<=0)break;
+  const x={name:"Attack",extra:true,weapon:"Melee",ac:10,mode:"",bonus:row?.bonus??0,damageRoll:row?.damage,criticalKind:row?.criticalKind,criticalSize:row?.criticalSize};
+  await attack(a,x,[target],playView(a),adjust,row?.name??"",injurySave,async()=>{
+   await strikeEffect(a,target.actor,row,monsterApi());
+  },{label:"Attack of opportunity",at});
+ }
+}
 export function registerBleeding(){
- Hooks.on("updateCombat",(combat,change,options)=>bleedRound(combat,change,options,grant,markDeath).then(()=>tickInjuries(combat,change,options)).catch(e=>ui.notifications.warn(e.message)));
+ Hooks.on("updateCombat",(combat,change,options)=>bleedRound(combat,change,options,grant,markDeath).then(()=>tickInjuries(combat,change,options)).then(()=>monsterRound(combat,change,options,monsterApi())).catch(e=>ui.notifications.warn(e.message)));
 }
 export function setSheetHP(a,value){
  requireThat(Number.isSafeInteger(value),"Enter whole HP.");
@@ -69,7 +89,7 @@ export function setSheetHP(a,value){
   requireThat(!isDead(a)||value<=0,"Use revival for a dead character.");
   await a.update({"system.resources.hitPoints.value":value});
   await reconcileHP(a,old,grant,markDeath);
-  if(value<old){await interrupt(a);await remove(a,"sleep")}
+  if(value<old){await interrupt(a);await breakFocus(a,"Concentration broken by damage");await remove(a,"sleep")}
  });
 }
 async function adjust(a,b,amount){
@@ -87,11 +107,11 @@ async function adjust(a,b,amount){
  const previous=hp.value;
  await b.update({"system.resources.hitPoints.value":previous+delta});
  if(delta)await reconcileHP(b,previous,grant,markDeath);
- if(delta<0||absorbed){await interrupt(b);await remove(b,"sleep")}
+ if(delta<0||absorbed){await interrupt(b);await breakFocus(b,"Concentration broken by damage");await remove(b,"sleep")}
  await say(a,b.name+" · HP "+(delta>=0?"+":"")+delta);
 }
 const cures={"Cure Light Wounds":"1d8","Cure Serious Wounds":"2d8+1","Cure Critical Wounds":"3d8+3","Heal":null};
-const single=["Power Word, Stun",...revivals,"Protection From Normal Missiles","Stoneskin","Aid","Deafness","Cure Blindness or Deafness","Charm Person","Charm Monster","Charm Person or Mammal","Cure Disease","Neutralize Poison","Remove Paralysis","Remove Fear","Blindness","Invisibility","Faerie Fire","Know Alignment","Enlarge","Dispel Magic","Blur" ,"Infravision","Fly","Lay on Hands","Detect evil intent","Animal empathy","Cure disease (weekly)","Awaken"];
+const single=["Silence, 15' Radius","Power Word, Stun",...revivals,"Protection From Normal Missiles","Stoneskin","Aid","Deafness","Cure Blindness or Deafness","Charm Person","Charm Monster","Charm Person or Mammal","Cure Disease","Neutralize Poison","Remove Paralysis","Remove Fear","Blindness","Invisibility","Faerie Fire","Know Alignment","Enlarge","Dispel Magic","Blur" ,"Infravision","Fly","Lay on Hands","Detect evil intent","Animal empathy","Cure disease (weekly)","Awaken"];
 const multi=["Glitterdust","Hold Monster","Fear",...Object.keys(areas),"Haste","Slow","Turn undead","Sleep","Magic Missile","Bless","Prayer","Chant","Hold Person","Inspire attacks","Inspire saves","Inspire morale"];
 const self=["Mirror Image","Shield","Detect Magic","Dancing Lights","Countersong","Protection From Evil"];
 const fixed=new Set([...Object.keys(cures),...single,...multi,...self]);
@@ -207,6 +227,7 @@ export async function actionLocal(a,cmd,arg,root,saving){
   return say(a,r<=3?"Surprised":"Not surprised");
  }
  if(cmd==="morale"){
+  if(a.type==="npc")return monsterControl(a,"morale");
   const roll=await dice(a,"2d10","Morale ≤ "+t.morale);
   return say(a,roll<=t.morale?"Holds":"Fails morale");
  }
@@ -243,7 +264,8 @@ function identify(a,x){
 }
 export async function dispatch(a,x,area=false){
  const action=identify(a,x);
- const targets=area?await areaTargets(a,action.name,action.rank):Array.from(game.user.targets);
+ if(x.id)checkCasting(a,action.name,action.kind,x.id);
+ const targets=x.breath?await aimBreath(a):area?await areaTargets(a,action.name,action.rank):Array.from(game.user.targets);
  if(!targets)return;
  if(action.name==="Cure Blindness or Deafness"){
   const condition=await foundry.applications.api.DialogV2.prompt({
@@ -253,7 +275,7 @@ export async function dispatch(a,x,area=false){
   x={...x,condition};
  }
  const personal=self.includes(action.name)||x.innate&&["Enlarge","Invisibility","Blur","Change Self","Levitate"].includes(action.name);
- const tokens=personal||x.retreat?[]:targets;
+ const tokens=personal||x.retreat||x.technique==="parry"?[]:targets;
  const scene=canvas.scene;
  if(action.name==="First Aid")checkAid(a,tokens);
  if(tokens.some(t=>!t.actor))throw Error("Select tokens with actors.");
@@ -299,7 +321,19 @@ export async function resolve(a,x,tokens,author=game.user.id){
  requireThat(!blocked(a),"Unable to act.");
  if(name!=="Other")requireThat(!a.effects.some(e=>e.active&&injuryFlag(e)?.noAttack),"Critical injury prevents combat actions.");
  if(name==="First Aid")return await firstAid(a,tokens,grant);
+ const declared=plan(findMember(a))?.x?.technique;
+ if(declared==="parry"&&x.technique!=="parry")throw Error("Parrying this round.");
+ if(name==="Attack"&&declared==="dual"&&x.technique!=="dual")x={...x,bonus:x.bonus+dualMods(a)[0]};
+ if(name==="Attack"&&x.technique){
+  const schedule=playView(a,x.technique==="called"&&x.projectile);
+  return await resolveSpecial(a,x,tokens,schedule,{grant,adjust,dice,say,hit:(input,item,label,location)=>attack(a,input,tokens,schedule,adjust,"",injurySave,null,{item,label,location})});
+ }
  if(name==="Attack"&&x.pursuit)requireThat(game.users.get(author)?.isGM,"GM only.");
+ if(name==="Attack"&&x.breath){
+  requireThat(game.user.id===author&&game.user.isGM&&!x.routine,"GM only.");
+  const victims=[...new Map(tokens.map(t=>[t.actor.uuid,t.actor])).values()];
+  return await resolveBreath(a,victims,playView(a),monsterApi());
+ }
  if(name==="Attack"&&x.routine){
    requireThat(game.user.isGM&&game.user.id===author&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid,"GM: target one opponent.");
    const strikes=sequence(a),schedule=playView(a);
@@ -311,8 +345,7 @@ export async function resolve(a,x,tokens,author=game.user.id){
     const row=strikes[i%strikes.length];
     const hit={name:"Attack",weapon:"Melee",ac:10,bonus:row.bonus,mode:"",damageRoll:row.damage,criticalKind:row.criticalKind,criticalSize:row.criticalSize};
     await attack(a,hit,tokens,{...schedule,maximum:limit,used:i},adjust,row.name,injurySave,async()=>{
-    if(row.effect&&tokens[0].actor.system.resources.hitPoints.value>0)
-     await afflict(tokens[0].actor,{key:row.effect,rounds:row.rounds,mode:"auto",source:"natural",bonus:row.saveMod,fail:"0",success:"0"},{saving:save,grant,say,dice,adjust});
+    await strikeEffect(a,tokens[0].actor,row,monsterApi());
     });
    }
    if(schedule.combat&&schedule.maximum>limit)await a.update({"system.training.strikes":schedule.maximum});
@@ -370,23 +403,34 @@ export async function resolve(a,x,tokens,author=game.user.id){
  if(name==="Glitterdust"||name==="Hold Monster"||name==="Fear"||name==="Charm Person"||name==="Charm Monster"||name==="Charm Person or Mammal"||name==="Hold Person"||name==="Blindness"||name==="Suggestion"||name==="Slow"||name==="Deafness"||(areaRule&&!areaRule.noSave))
   requireThat(targets.every(v=>v.system.combat.saves.spell),"Set each spell save first.");
  if(cost==="spell"){
-  let verbal=false;
-  if(affected(a,"deaf").length){
-   verbal=await foundry.applications.api.DialogV2.confirm({window:{title:name},content:"<p>Does the spell require a verbal component? Deafness imposes a 20% failure chance.</p>",rejectClose:false});
-   requireThat(typeof verbal==="boolean","Cancelled");
+  if(x.counter){
+   requireThat(name==="Dispel Magic","Counterspell requires Dispel Magic.");
+   if(!pendingCast(a,b))return say(a,"Counterspell - no pending spell. Copy retained.");
   }
+  const req=checkCasting(a,name,action.kind,x.id);
+  const verbal=affected(a,"deaf").length>0&&req.components.includes("V");
   identify(a,x);
   const copies=[...a.system.magic.prepared];copies.splice(copies.indexOf(x.id),1);
   await a.update({"system.magic.prepared":copies});
   await say(a,name+" · "+copies.filter(id=>id===x.id).length+" remaining");
+  await breakFocus(a,"Ended by new spell");
   if(verbal&&await dice(a,"1d100","Deafness · failure ≤ 20")<=20)return say(a,"Spell failed");
   if(action.kind==="priest"&&!has(a,"Paladin")){
    const fail=wisdom(stat(a,"wisdom")).fail;
    if(fail&&await dice(a,"1d100","Spell failure ≤ "+fail)<=fail)return say(a,"Spell failed");
   }
+  if(x.counter){
+   const pending=plan(findMember(b)),other=lookup(b,pending.x.id);
+   if(!other)return say(a,"Counterspell - target spell no longer prepared");
+   const need=dispelTarget(rank,sourceSpell(b,other.kind));
+   const ok=await dice(a,"1d20","Counterspell - need "+need+"+")>=need;
+   if(ok)await interrupt(b);
+   return say(a,"Counterspell - "+b.name+" - "+other.name+(ok?" interrupted":" continues"));
+  }
+  await startCast(a,action,req.focus);
  }else if(cost)await a.update({"system.training.used":[...t.used,cost]});
  if(revival)return await revive(a,b,name,revival,dice,grant,say);
- if(name==="Lay on Hands")return await adjust(a,b,rank*2);
+ if(name==="Lay on Hands"){await adjust(a,b,rank*2);await treatMagic(a,b,name,rank*2);return}
  if(name==="Detect evil intent"||name==="Know Alignment"){
   const alignment=b.system.identity.alignment;
   const result=name==="Know Alignment"?alignment||"Unknown":b.system.training.intent?"Evil intent detected":"No evil intent detected";
@@ -469,6 +513,7 @@ async function effect(a,b,action,x,custom,area,missiles,requests){
   }
   return false;
  };
+ if(await resist())return say(b,name+" - resisted");
  if(name==="Magic Missile"){
   if(shielded(b,x.rear))return say(b,"Shield blocks Magic Missile");
   let real=0;
@@ -479,17 +524,16 @@ async function effect(a,b,action,x,custom,area,missiles,requests){
  }else if(area!=null||custom?.mode==="damage")await magicImpact(b,1);
  if(name==="Sleep"&&immune(b,"sleep")||name==="Blindness"&&immune(b,"blind"))return say(b,name+" - immune");
  if((name==="Hold Person"||name==="Hold Monster")&&immune(b,"paralyzed")||name==="Fear"&&immune(b,"frightened"))return say(b,name+" - immune");
- if(await resist())return say(b,name+" · resisted");
  const schoolMod=school&&action.kind==="wizard"?Number(specialist(b)===school)-Number(specialist(a)===school):0;
  const guard=(school==="Illusionist"?wisdom(stat(b,"wisdom")).mind:0)+(a.system.identity.alignment.endsWith("E")?b.system.training.protection:0)+Number(shielded(b,x.rear));
  const interactive=requests&&game.user.isGM&&b.hasPlayerOwner&&saveStats&&
-  (area!=null||custom?.save||["Glitterdust","Hold Monster","Hold Person","Fear","Slow"].includes(name));
+  (area!=null||custom?.save||["Silence, 15' Radius","Glitterdust","Hold Monster","Hold Person","Fear","Slow"].includes(name));
  const ask=interactive?async(actor,category,mod)=>{
   const {target,bonus}=saveStats(actor,category,mod);
   requireThat(Number.isFinite(bonus)&&target>0,"Invalid saving throw.");
   const damage=area??(custom?.mode==="damage"?custom.rolled:null)??null;
   requests.push({state:"pending",uuid:actor.uuid,name:actor.name,category,target,bonus,damage,half:area!=null||custom?.save==="half",
-   rank,dust:action.dust??null,blind:action.blind??null,custom:custom??null,area:area??null});
+   cast:action.cast??null,rank,dust:action.dust??null,blind:action.blind??null,custom:custom??null,area:area??null});
   return null;
  }:save;
  return finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,guard,ask,false);
@@ -585,35 +629,45 @@ async function tickInjuries(combat,change,options){
       await say(b,b.name+" - Minor bleeding stopped");
      }
     }
-    await e.setFlag(ns,"injury",f);
+    if(f.bleed)await e.setFlag(ns,"injury",f);
+    else await setBleeding(e,0);
    }
   });
  }
 }
 export function registerPlayerSaves(){registerSaves(applyPlayerSave)}
 export async function applyPlayerSave(a,b,name,row,ok){
+ if(row.monsterBreath)return breathDamage(a,b,row.damage,ok,adjust);
+ if(row.monsterStrike){await applyStrike(a,b,row.monsterStrike,ok,monsterApi());return}
  if(row.injury){await injuryResult(a,b,name,row.injury,ok);return}
  if(row.conditionRequest){
   await afflict(b,row.conditionRequest,{saving:async()=>ok,grant,say,dice,adjust});
   return;
  }
  const {rank,blind,dust,area,custom}=row;
- return finishEffect(a,b,{name,rank,blind,dust},{},custom,area,0,false,0,0,async()=>ok,true);
+ if(row.cast?.focus&&a.system.magic.focus!==row.cast.id){await say(b,name+" - concentration already ended");return}
+ return finishEffect(a,b,{name,rank,blind,dust,cast:row.cast},{},custom,area,0,false,0,0,async()=>ok,true);
 }
 async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,guard,save,resuming){
  const {name,rank}=action;
+ const magicGrant=managedGrant(grant,action.cast);
+ if(name==="Silence, 15' Radius"){
+  if(a!==b&&b.system.combat.saves.spell>0&&await save(b,"spell",guard)!==false)return;
+  await magicGrant(a,b,name,"Silence - "+a.name,[],2*rank);
+  return say(b,"Silence - 15 ft radius for "+(2*rank)+" rounds");
+ }
  if(name==="Fear"){
   if(await save(b,"spell",schoolMod+guard)!==false)return;
-  await grant(a,b,"frightened","Fear - "+a.name,[],rank);
+  await magicGrant(a,b,"frightened","Fear - "+a.name,[],rank);
   return say(b,"Fear - flee for "+rank+" rounds");
  }
- if(name==="Mirror Image"||name==="Stoneskin")return castDefense(a,b,name,rank,dice,grant);
+ if(name==="Mirror Image"||name==="Stoneskin")return castDefense(a,b,name,rank,dice,magicGrant);
  if(name==="Protection From Normal Missiles"){
-  await grant(a,b,name,name+" · "+a.name,[],10*rank);
+  await magicGrant(a,b,name,name+" · "+a.name,[],10*rank);
   return say(b,name+" · "+10*rank+" rounds");
  }
  const source=name+" · "+a.name;
- const apply=(kind,changes=[],rounds=0,statuses=[])=>grant(a,b,kind,source,changes,rounds,"icons/svg/aura.svg",statuses);
+ const apply=(kind,changes=[],rounds=0,statuses=[])=>magicGrant(a,b,kind,source,changes,rounds,"icons/svg/aura.svg",statuses);
  if(name==="Power Word, Stun"){
   const formula=stunDice(b.system.resources.hitPoints.value);
   if(!formula||immune(b,"stunned"))return say(b,name+" · unaffected");
@@ -645,13 +699,16 @@ async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,gu
   if(key||custom.mode==="mark")await apply(name,key?[add(key,amount)]:[],Number(custom.rounds));
   if(["heal","damage"].includes(custom.mode))await adjust(a,b,Math.max(0,amount)*(custom.mode==="heal"?1:-1));
   await say(a,name+" → "+b.name+" · "+(custom.note||custom.mode));
+  if(custom.mode==="heal")await treatMagic(a,b,"Magical healing",amount);
   return custom.mode==="damage"?Math.max(0,amount):undefined;
  }
  if(Object.hasOwn(cures,name)){
   if(undead(b))return say(b,"Undead · no healing");
   const amount=cures[name]?await dice(a,cures[name],name):Math.max(0,b.system.resources.hitPoints.max-b.system.resources.hitPoints.value-await dice(a,"1d4","Heal · remaining damage"));
   if(name==="Heal")for(const id of ["disease","blind"])await remove(b,id);
-  return adjust(a,b,amount);
+  await adjust(a,b,amount);
+  await treatMagic(a,b,name,amount);
+  return;
  }
  if(area!=null){
   const elemental=has(b,"Druid")&&["fire","lightning"].includes(areas[name].element)?2:0;
@@ -672,7 +729,7 @@ async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,gu
  }
  if(name==="Aid"){
   const temporary=await dice(a,"1d8","Aid · temporary HP");
-  await grant(a,b,name,source,[add("training.attack",1),add("training.save",1)],rank+1,"icons/svg/aura.svg",[],{temporary});
+  await magicGrant(a,b,name,source,[add("training.attack",1),add("training.save",1)],rank+1,"icons/svg/aura.svg",[],{temporary});
   return say(a,b.name+" · Aid +"+temporary+" temporary HP for "+(rank+1)+" rounds");
  }
  if(name==="Haste"||name==="Slow"){
@@ -736,13 +793,7 @@ async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,gu
  else if(name==="Faerie Fire")await apply(name,[add("combat.armorClass",2),override("token.light.dim",5)],4*rank);
  else if(name==="Dancing Lights")await apply(name,[override("token.light.bright",10),override("token.light.dim",20)],2*rank);
  else if(name==="Enlarge")await apply(name,[override("token.texture.scaleX",1+rank/10),override("token.texture.scaleY",1+rank/10)],5*rank);
- else if(name==="Dispel Magic"){
-  for(const e of [...b.effects]){
-   if(!e.active||!e.origin||!e.getFlag(ns,"kind")||["shape","disease","song","empathy","shockDeath","dead"].includes(e.getFlag(ns,"kind")))continue;
-   const caster=await fromUuid(e.origin);
-   if(e.origin===a.uuid||await dice(a,"1d20","Dispel · "+e.name)>=Math.min(20,Math.max(1,11+(caster?.system?.identity?.level??rank)-rank)))await e.delete();
-  }
- }
+ else if(name==="Dispel Magic")return dispel(a,b,rank,dice);
  else if(name==="Fly")await apply(name,[add("resources.movement",18,"override")],rank*10);
  else if(name==="Protection From Evil")await apply(name,[add("training.protection",2)],3*rank);
  else await apply(name,[],name==="Detect Magic"?2*rank:0);

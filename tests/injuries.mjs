@@ -19,3 +19,13 @@ assert.equal(lookup("Monster (serpentine)","B",2,8).place,"Tail");
 assert.equal(lookup("Monster","Fire",2,8),null);
 assert.equal(injuryFor({type:"npc",system:{training:{creature:"Bird"}},items:[]},{kind:"P/S"},4,6,()=>null).body,"Animal");
 console.log("Injury chart coverage OK");
+
+const {magicalLevel,bandageTarget}=await import("../scripts/treatment.mjs");
+for(const [source,amount,result] of [
+ ["Cure Light Wounds",8,2],["Cure Serious Wounds",4,1],["Cure Critical Wounds",7,0],
+ ["Heal",0,0],["Lay on Hands",4,3],["Lay on Hands",5,2],["Magical healing",10,1]
+])assert.equal(magicalLevel(3,source,amount),result);
+const effect=(bleed,internal=false)=>({active:true,getFlag:()=>({bleed,internal})});
+const major=effect(2),severe=effect(3),b={effects:[effect(3,true),effect(1),major,severe]};
+assert.equal(bandageTarget({system:{}},b),major);
+assert.equal(bandageTarget({system:{proficiencies:{nonweapon:[{name:"Healing"}]}}},b),severe);
