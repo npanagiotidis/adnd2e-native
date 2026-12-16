@@ -1,3 +1,5 @@
+import {wear} from "./durability.mjs";
+import {protectedAttack} from "./potions.mjs";
 import {mountedAttack} from "./mounts.mjs";
 import {waterAttack} from "./underwater.mjs";
 import {marchPenalty} from "./travel.mjs";
@@ -100,9 +102,11 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  for(const e of a.effects.filter(e=>e.active&&e.getFlag("adnd2e-native","kind")==="Invisibility"))await e.delete();
  const speaker=ChatMessage.getSpeaker({actor:a});
  await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML(mounted.label+(field.label||'')+(context.label?context.label+" - ":"")+(chain.bonus?"Extra attack - ":"")+(naturalName?naturalName+" · ":"")+(b?.name??"Manual")+(x.charge?" · Charge +2":x.pursuit?" · Rear +2":x.brace?" · Set vs charge":"")+(tactics.ac?" · Charging AC +1":"")+(training.label?" · "+training.label+" "+training.hit:"")+(water?" Underwater "+water.hit:"")+(fatigue?" March "+fatigue:"")+(load?" · Load "+load:"")+" · Ability "+ability.hit+" · AC "+ac+" · Need "+needed+" · "+(natural===1?"Natural 1 - Miss":critical?"Natural "+natural+" - Critical Hit":hit?"Hit":"Miss"))});
+ if(natural===1)await wear(a,gear);
  if(natural===1)await resolveFumble(a,context.item&&!context.item.id?null:gear,!!naturalName||a.system.training.transformed);
  const sourceWeapon=naturalName?{kind:x.criticalKind}:gear?.system??{kind:x.damageType};
- const blocked=hit&&b&&immunity(b,sourceWeapon,resolved?.ammo?.system,naturalName?a.system.monster?.naturalMagic:0,elementDice.length>0);
+ const invulnerable=hit&&b&&protectedAttack(a,b,naturalName,sourceWeapon,resolved?.ammo?.system,x.enchanted||elementDice.length);
+ const blocked=invulnerable?"Potion of Invulnerability":hit&&b&&immunity(b,sourceWeapon,resolved?.ammo?.system,naturalName?a.system.monster?.naturalMagic:0,elementDice.length>0);
  if(blocked){chain.again=false;await ChatMessage.create({speaker,content:foundry.utils.escapeHTML(b.name+" - "+blocked+" - no damage")});return}
  if(b&&await intercept(b,hit,protection,a))return;
  if(!hit)return;
@@ -126,6 +130,7 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  if(!b||b.system.resources.hitPoints.max<=0)return ChatMessage.create({speaker,content:"Damage rolled only · select a target with maximum HP to apply automatically."});
  const {physical:applied,total}=await dealWeapon(a,b,points,kind,extras,adjust);
  if(!total)return;
+ if(natural===20&&applied&&!b.system.training.transformed)await wear(b,worn(b,"armor")??(!x.rear&&!x.ignoreShield?worn(b,"shield"):null));
  if(applied&&injury&&injurySave)await injurySave(a,b,{...injury,weapon:naturalName||gear.name,damage:applied});
  return true;
 }

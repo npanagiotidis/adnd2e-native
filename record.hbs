@@ -124,6 +124,9 @@
 <div class="pair"><label>Magic resistance %<input type="number" min="0" max="100" data-field="monster.resistance" value="{{base.monster.resistance}}"></label>
 <label>Alignment<select data-field="identity.alignment"><option value="">Unspecified</option>{{#each aligns}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label></div>
 <div class="monster-saves">{{#each saves}}<label>{{label}}<input type="number" data-field="combat.saves.{{key}}" value="{{value}}"></label>{{/each}}</div>
+<h3>Spell defenses</h3><label><input type="checkbox" data-field="training.lowerMR" {{#if s.training.lowerMR}}checked{{/if}}> Lower magic resistance ({{magicResistance}}%) until unchecked</label><label>Immune through spell level (0 disables)<input type="number" min="0" max="9" step="1" data-field="training.immuneThrough" value="{{base.training.immuneThrough}}"></label>
+<label>Spell immunities<textarea rows="3" data-field="training.spellImmunities" placeholder="Fireball&#10;Magic Missile">{{base.training.spellImmunities}}</textarea></label>
+<small>One exact spell name per line. Letter case is ignored. Level limits use spell level, not caster level.</small>
 <h3>Immunities</h3><div class="monster-immunity">{{#each monster.immunities}}<label><input type="checkbox" data-field="monster.immunities.{{k}}" {{#if on}}checked{{/if}}> {{label}}</label>{{/each}}</div>
 <h2>Experience</h2>
 <div class="pair"><label>Extra HD for special abilities<input type="number" min="0" max="100" data-field="monster.xpAdjustment" value="{{base.monster.xpAdjustment}}"></label>
@@ -280,6 +283,9 @@
 {{else}}Choose a PHB class in Character to allocate slots.{{/if}}
 </section>
 <section data-page="Combat">
+{{#unless npc}}<details class="environment"><summary><strong>Spell defenses</strong> &middot; MR {{#if s.training.lowerMR}}lowered{{else}}{{magicResistance}}%{{/if}}</summary><label><input type="checkbox" data-field="training.lowerMR" {{#if s.training.lowerMR}}checked{{/if}}> Lower magic resistance ({{magicResistance}}%) until unchecked</label>{{#if play.gm}}<label>Magic resistance % (0 uses racial value)<input type="number" min="0" max="100" step="1" data-field="training.magicResistance" value="{{base.training.magicResistance}}"></label><label>Immune through spell level (0 disables)<input type="number" min="0" max="9" step="1" data-field="training.immuneThrough" value="{{base.training.immuneThrough}}"></label>
+<label>Spell immunities<textarea rows="3" data-field="training.spellImmunities" placeholder="Fireball&#10;Magic Missile">{{base.training.spellImmunities}}</textarea></label>
+<small>One exact spell name per line. Letter case is ignored. Level limits use spell level, not caster level.</small>{{/if}}</details>{{/unless}}
 <details class="environment" {{#if mount.linked}}open{{/if}}>
 <summary><strong>Mounted Combat</strong>{{#if mount.linked}} &middot; {{mount.name}}{{/if}}</summary>
 {{#if mount.linked}}
@@ -469,6 +475,11 @@
 {{else}}<span>{{#if magic.rested}}Locked until Long Rest{{else}}Waiting for GM · Long Rest{{/if}}</span>{{/if}}</div>
 {{#if magic.open}}<p>Memorize once per copy. Remove copies with −. Finishing locks all levels, including unused slots, until the next Long Rest.</p>{{/if}}
 {{#if magic.over}}<p>Above slot limit. Remove extra copies during preparation.</p>{{/if}}
+{{#if research.enabled}}<button type="button" data-cmd="research">Research new spell</button>{{/if}}
+{{#if research.rows.length}}<details><summary>Spell research ({{research.rows.length}})</summary>
+{{#each research.rows}}<div><strong>{{name}}</strong> &middot; {{kind}} L{{level}}
+{{#if complete}} &middot; Discovered{{else}}<button type="button" data-cmd="research" data-arg="{{id}}">Continue &middot; 7 days</button>{{/if}}
+<p>{{description}}</p></div>{{/each}}</details>{{/if}}
 {{#if magic.capped}}<p>Using the level 20 progression.</p>{{/if}}
 {{#if magic.wizard}}
 <details class="spellbook" {{#if bookOpen}}open{{/if}}><summary>Manage wizard spellbook</summary>
@@ -495,7 +506,7 @@
 {{#each prepared}}
 <div class="row"><span>{{name}} <small>{{components}}{{#if focus}} &middot; Concentration{{/if}}</small> <b>× {{qty}}</b>{{#if hint}}<br><small>{{hint}}</small>{{/if}}</span>
 {{#if @root.magic.open}}<button type="button" data-magic="unprepare" data-id="{{id}}" aria-label="Remove one {{name}}">−</button>
-{{else}}{{#if @root.play.gm}}<button type="button" data-magic="casting" data-id="{{id}}">V/S/M</button>{{/if}}{{#if counter}}<button type="button" data-magic="counter" data-id="{{id}}">Counterspell</button>{{/if}}{{#if configurable}}<button type="button" data-magic="configure" data-id="{{id}}">Rule</button>{{/if}}{{#if area}}<button type="button" data-magic="area" data-id="{{id}}">Area</button>{{/if}}<button type="button" data-magic="cast" data-id="{{id}}">{{#if auto}}Cast{{else}}Resolve with GM{{/if}}</button>{{/if}}</div>
+{{else}}{{#if @root.scribe}}{{#if canScribe}}<button type="button" data-cmd="scribe" data-arg="{{id}}">Scribe Scroll</button>{{/if}}{{/if}}{{#if @root.play.gm}}<button type="button" data-magic="casting" data-id="{{id}}">V/S/M</button>{{/if}}{{#if counter}}<small>Cast on selected creatures in one area. Counterspell targets one caster.</small><button type="button" data-magic="counter" data-id="{{id}}">Counterspell</button>{{/if}}{{#if configurable}}<button type="button" data-magic="configure" data-id="{{id}}">Rule</button>{{/if}}{{#if area}}<button type="button" data-magic="area" data-id="{{id}}">Area</button>{{/if}}<button type="button" data-magic="cast" data-id="{{id}}">{{#if auto}}Cast{{else}}Resolve with GM{{/if}}</button>{{/if}}</div>
 {{/each}}
 </article>
 {{else}}No spell levels available at this ability score.{{/each}}
@@ -555,12 +566,18 @@
 <select data-pick="gear">{{#each catalog}}<option value="{{index}}">{{label}}</option>{{/each}}</select></label>
 <button type="button" data-cmd="catalog">Add to inventory</button>
 <h2>Items and storage</h2>
+{{#if creation}}<button type="button" data-cmd="creation">Create Magic Item</button>{{/if}}
+{{#if brew}}<button type="button" data-cmd="brew">Brew Potion</button>{{/if}}
+{{#if itemSaves}}<button type="button" data-cmd="itemSaves">Item Saving Throws</button>{{/if}}
 <small>Moving an item unequips it. Ground items stay on the sheet. Unpack before equipping.</small>
 {{#each gear}}<div class="row stash {{#if ground}}dropped{{/if}}">
 <button type="button" data-cmd="item" data-arg="{{id}}">{{name}}{{#if equippable}} ×{{stats.quantity}} · {{weight}} lb{{/if}}</button>
+{{#if wear}}<small>Durability {{wear.value}}/10 {{#if wear.broken}}&middot; Broken{{/if}}</small>{{#if wear.repair}}<button type="button" data-cmd="repair" data-arg="{{id}}">Blacksmith</button>{{/if}}{{/if}}
+{{#if canCraft}}<button type="button" data-cmd="craft" data-arg="{{id}}">Repair</button>{{/if}}
 {{#if equippable}}
 {{#if light}}<button type="button" data-cmd="light" data-arg="{{id}}">Light{{#if minutes}} ({{minutes}} min){{/if}}</button>{{/if}}
 {{#if holy}}<button type="button" data-cmd="holy" data-arg="{{id}}">Holy water</button>{{/if}}
+{{#if recharge}}<button type="button" data-cmd="recharge" data-arg="{{id}}">Recharge</button>{{/if}}
 {{#if charged}}<button type="button" data-cmd="activateItem" data-arg="{{id}}" {{#unless usable}}disabled{{/unless}}>Use ({{stats.charges}}/{{stats.chargeMax}})</button>{{/if}}
 {{#if container}}<b>{{used}} / {{stats.capacity}} lb</b>{{/if}}
 <select data-location="{{id}}" aria-label="Location of {{name}}">

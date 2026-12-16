@@ -118,3 +118,6 @@ for(const [name,kind,price,weight] of [
  ["Torch","torch",1,1],["Hooded lantern","hooded",700,2],["Bullseye lantern","bullseye",1200,3],
  ["Beacon lantern","beacon",15000,50],["Lamp oil (flask)","lamp-oil",6,1]
 ])add(name,"equipment",price,weight,{kind,quantity:1});
+
+// Optional equipment wear house rule. One unit pays for one proficiency attempt.
+add("Repair supplies","equipment",10,0.25,{kind:"repair-supplies",quantity:1});

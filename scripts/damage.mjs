@@ -1,3 +1,4 @@
+import {offerItemSave} from "./item-saves.mjs";
 export const types={S:"Slashing",P:"Piercing",B:"Bludgeoning",fire:"Fire",cold:"Cold",lightning:"Lightning",acid:"Acid",poison:"Poison",magic:"Magic",sound:"Sound"};
 const rates={0:"Immune",25:"Quarter",50:"Half",100:"Normal",150:"Extra",200:"Double"};
 function rate(m,key){
@@ -29,10 +30,11 @@ export function damageResult(b,amount,kind){
  const percent=rate(m,key);
  return {label:types[key]||"Untyped",percent,points:Math.floor(Math.max(0,amount)*percent/100)};
 }
-export async function deal(a,b,amount,kind,adjust){
+export async function deal(a,b,amount,kind,adjust,failedSave=false){
  const {label,percent,points}=damageResult(b,amount,kind);
  if(percent!==100)await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:a}),content:foundry.utils.escapeHTML(b.name+" - "+label+" "+amount+" x "+percent+"% = "+points+" damage")});
  if(points)await adjust(a,b,-points,["fire","acid"].includes(kind)?points:0);
+ if(failedSave&&points)try{await offerItemSave(b,kind)}catch(err){globalThis.ui?.notifications?.warn(err.message)}
  return points;
 }
 

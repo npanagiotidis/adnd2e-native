@@ -11,6 +11,7 @@ export const areas={
  "Ice Storm":{roll:()=>"3d10",element:"cold",noSave:true}
 };
 export function castHint(name,kind){
+ if(name==="Identify")return "Unpacked inventory items - one attempt per caster level, GM approval";
  if(name==="Raise Dead"||name==="Resurrection")return "One dead target · GM verifies time since death";
  if(name==="Mirror Image")return "Self · up to 8 images";
  if(name==="Stoneskin")return "One target · 1d4 + half caster level";

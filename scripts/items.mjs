@@ -1,4 +1,5 @@
-import {magicAction,magicView,removable,concealed} from "./magic-items.mjs";
+import {wearView,broken,readyGear} from "./durability.mjs";
+import {curseOnEquip,requestEquip,magicAction,magicView,removable,concealed} from "./magic-items.mjs";
 import {elements,types,validElement,elementalDice,rollElements} from "./damage.mjs";
 import {plan,findMember} from "./tactics.mjs";
 import {damagePlan} from "./criticals.mjs";
@@ -15,7 +16,7 @@ export class GearSheet extends api.HandlebarsApplicationMixin(sheets.ItemSheetV2
  static PARTS={item:{template:"systems/adnd2e-native/item.hbs"}};
  async _prepareContext(opts){
   const i=this.document;
-  return {...await super._prepareContext(opts),label:i.name,artifact:magicView(i),masked:concealed(i)&&!game.user.isGM,editKind:game.user.isGM&&(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo),
+  return {...await super._prepareContext(opts),label:i.name,wear:wearView(i),artifact:magicView(i),masked:concealed(i)&&!game.user.isGM,editKind:game.user.isGM&&(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo),
    showElements:(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo)&&(game.user.isGM||elements.some(k=>i.system.elements?.[k])),
    elementRows:elements.map(key=>({key,label:types[key],value:i.system.elements?.[key]||""})).filter(row=>game.user.isGM||row.value),
    kinds:Object.entries({"":"Untyped","-":"Use ammunition",B:"Bludgeoning",P:"Piercing",S:"Slashing","P/S":"Piercing / Slashing","P/B":"Piercing / Bludgeoning","B/S":"Bludgeoning / Slashing"}).map(([key,label])=>({key,label,selected:i.system.kind===key})),storage:i.type==="equipment"&&!i.system.ammo,profs:weaponNames.map(name=>({name,selected:name===i.system.proficiency})),effectiveSpeed:effectiveSpeed(i),s:i.system,ammo:i.type==="equipment"&&!!i.system.ammo,weapon:i.type==="weapon",armor:i.type==="armor",
@@ -56,8 +57,9 @@ export function initiativeSpeed(actor,transformed){
 }
 export const validDamage=value=>/^[1-9]\d?d[1-9]\d?([+-]\d{1,2})?$/.test(value);
 const slot=i=>i.type==="armor"&&i.system.shield?"shield":i.type==="equipment"&&i.system.ammo?"ammo":i.type;
-export const worn=(a,type)=>a.items.find(i=>slot(i)===type&&i.system.equipped&&i.system.quantity!==0&&!onGround(a,i)&&!i.system.bag);
+export const worn=(a,type)=>a.items.find(i=>slot(i)===type&&(type==="weapon"||!broken(i))&&i.system.equipped&&i.system.quantity!==0&&!onGround(a,i)&&!i.system.bag);
 export function profile(a,weapon,target){
+ readyGear(weapon);
  const s=weapon.system;
  const ammo=s.ammo?worn(a,"ammo"):null;
  if(s.ammo&&!ammo?.system.ammo.split(" ").includes(s.ammo))throw Error("Equip compatible ammunition for "+weapon.name);
@@ -73,8 +75,11 @@ export async function equip(a,id){
  const i=a.items.get(id);
  if(!i||!["armor","weapon","equipment"].includes(i.type))return;
  removable(i);
+ if(!i.system.equipped)readyGear(i);
  if(!i.system.equipped&&(onGround(a,i)||i.system.bag))throw Error("Pick up or unpack this item first.");
- const updates=[{_id:id,"system.equipped":!i.system.equipped}];
+ if(!i.system.equipped&&concealed(i)&&(!game.user.isGM||game.user.id!==game.users.activeGM?.id))return requestEquip(a,i);
+ const bind=!i.system.equipped&&curseOnEquip(i);
+ const updates=[{_id:id,"system.equipped":!i.system.equipped,...(bind&&!i.system.cursed?{"system.cursed":true}:{})}];
  if(!i.system.equipped&&i.system.quantity===0)throw Error("No items left.");
  if(slot(i)!=="equipment"&&!i.system.equipped){
   for(const other of a.items)if((slot(other)===slot(i)||conflict(i,other))&&other.id!==id&&other.system.equipped){removable(other);updates.push({_id:other.id,"system.equipped":false})}

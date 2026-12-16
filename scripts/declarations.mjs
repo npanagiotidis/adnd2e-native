@@ -1,3 +1,4 @@
+import {eraseSpell,readingBlock,scrollSpell} from "./scrolls.mjs";
 import {mountId} from "./mounts.mjs";
 import {waterInitiative} from "./underwater.mjs";
 import {routineAllowed} from "./companions.mjs";
@@ -53,7 +54,7 @@ export async function prepare(a,x,name){
   const result=await foundry.applications.api.DialogV2.prompt({
    window:{title:"Declare · "+name},
    content:(x.id?"<p>Enter the numeric casting time. For longer spells agree a modifier with the GM.</p>":'<label>Action<input name="description" maxlength="60" required></label>')+
-    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?(name==="Dispel Magic"&&!x.id.startsWith("wizard.")?6:times[name])??ruleFor(x.id)?.time??"":0)+'"></label>',
+    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?(name==="Remove Curse"?(x.id.startsWith("wizard.")?4:6):name==="Dispel Magic"&&!x.id.startsWith("wizard.")?6:times[name])??ruleFor(x.id)?.time??"":0)+'"></label>',
    ok:{label:"Declare",callback:(_,btn)=>{const f=btn.form.elements;return [f.modifier.valueAsNumber,f.description?.value.trim()??""]}},rejectClose:false});
   if(!result)return null;
   [time,label]=result;
@@ -63,7 +64,11 @@ export async function prepare(a,x,name){
 export function route(a,x,tokens,name,author,resolve){
  const c=member(a),b=c?.parent,s=state(b);
  if(x.id){
-  checkCasting(a,name,String(x.id).split(".")[0],x.id);
+  if(x.scroll){
+   scrollSpell(a,x);
+   const reason=readingBlock(a)||castingBlock(a,{components:"V"},name);
+   check(!reason,reason);
+  }else checkCasting(a,name,String(x.id).split(".")[0],x.id);
   if(x.counter)check(name==="Dispel Magic"&&c&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid&&member(tokens[0].actor),"Counterspell needs a different combatant and Dispel Magic.");
  }
  if(x.breath){
@@ -124,7 +129,7 @@ export function route(a,x,tokens,name,author,resolve){
    const mod=speed+Number(a.system.combat.initiativeModifier)+water;
    check(Number.isInteger(mod),"Invalid initiative modifier.");
    const roll=await new Roll("1d10 + ("+mod+")").evaluate();
-   const label=x.breath?"Breath - "+breathPlan(a).shape:x.counter?"Counterspell":move?move.label:name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?(mountId(a)?"Mounted charge MV ":"Charge MV ")+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
+   const label=x.scroll?"Scroll - "+name:x.breath?"Breath - "+breathPlan(a).shape:x.counter?"Counterspell":move?move.label:name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?(mountId(a)?"Mounted charge MV ":"Charge MV ")+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
    const data={mount:x.charge?mountId(a):null,key:s.key,round:b.round,status:"pending",x,author,label,gear:x.breath?JSON.stringify(breathPlan(a)):x.routine?JSON.stringify(sequence(a)):attack?gear(a,x):null,
     shieldId:move?.shield,targets:tokens.map(t=>[t.id,t.actor.uuid]),speed,mod,total:roll.total};
    await c.update({initiative:roll.total,[path]:JSON.stringify(data)},{turnEvents:false});
@@ -147,7 +152,11 @@ export async function interrupt(a){
  const c=game.combat.combatants.find(v=>v.actor?.uuid===a.uuid&&plan(v)?.status==="pending"&&plan(v).x.id);
  if(!c||acting===c)return;
  const p=plan(c),copies=[...a.system.magic.prepared],i=copies.indexOf(p.x.id);
- if(i>=0){copies.splice(i,1);await a.update({"system.magic.prepared":copies})}
+ if(p.x.scroll){
+  try{await eraseSpell(a,p.x)}
+  catch(e){ui.notifications.warn("Interrupted scroll: GM must check the item. "+e.message)}
+ }
+ else if(i>=0){copies.splice(i,1);await a.update({"system.magic.prepared":copies})}
  await c.update({[path]:JSON.stringify({...p,status:"interrupted"})});
  await ChatMessage.create({content:foundry.utils.escapeHTML(a.name+" · Interrupted · "+p.label),...(c.hidden?{whisper:[game.user.id]}:{})});
 }
@@ -165,7 +174,7 @@ export async function execute(b,resolve){
   const user=game.users.get(p.author);
   check(user&&a.testUserPermission(user,"OWNER"),"Declaration owner changed.");
   if(p.x.id){
-   const reason=castingBlock(a,requirements(p.x.counter?"Dispel Magic":p.label,String(p.x.id).split(".")[0],p.x.id),p.label);
+   const reason=p.x.scroll?readingBlock(a)||castingBlock(a,{components:"V"},scrollSpell(a,p.x).name):castingBlock(a,requirements(p.x.counter?"Dispel Magic":p.label,String(p.x.id).split(".")[0],p.x.id),p.label);
    if(reason){await interrupt(a);return ChatMessage.create({content:foundry.utils.escapeHTML(reason)})}
   }
   if(p.x.technique==="shield")check(worn(a,"shield")?.id===p.shieldId,"Restore the declared shield.");

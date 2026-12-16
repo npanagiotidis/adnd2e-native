@@ -77,7 +77,8 @@ export function sightRange(race,stout=0){
  return races[race]?.feet??(race==="Halfling"?Math.max(0,stout):["Elf","Half-Elf","Dwarf","Gnome"].includes(race)?60:0);
 }
 export function innateMR(a){
- if(a.type==="npc"&&a.system.monster?.resistance)return a.system.monster.resistance;
+ const configured=a.type==="npc"?a.system.monster?.resistance:a.system.training?.magicResistance;
+ if(configured>0)return Math.min(100,configured);
  const {race,level}=a.system.identity;
  if(race==="Drow")return Math.min(80,50+2*(level-1));
  if(race==="Deep Gnome")return Math.min(100,20+5*Math.max(0,level-3));

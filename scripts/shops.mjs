@@ -1,3 +1,4 @@
+import {wearEnabled,condition,repairCost} from "./durability.mjs";
 import {queue} from "./queue.mjs";
 import {transferable,moveItem} from "./loot.mjs";
 import {catalog} from "./gear.mjs";
@@ -70,7 +71,7 @@ function quote(req,user){
  return {s,npc,pc,source,dest,i,rate,total,approval:custom||game.settings.get(ns,"shopApproval")!==false};
 }
 const coinPatch=(a,p)=>({_id:a.id,...Object.fromEntries(Object.keys(units).map(k=>["system.resources.coins."+k,p[k]]))});
-async function exchange(source,dest,i,n,total){
+async function exchange(source,dest,i,n,total,service){
  const actors=[dest,source],before=actors.map(a=>({...purse(a)}));
  const after=payment(...before,total);
  const update=patches=>CONFIG.Actor.documentClass.updateDocuments(patches);
@@ -78,8 +79,11 @@ async function exchange(source,dest,i,n,total){
  try{
   const result=await update(actors.map((a,j)=>coinPatch(a,after[j])));
   assert(result.length===2&&actors.every((a,j)=>matches(a,after[j])),"Payment cancelled.");
-  assert(source.items.get(i.id)===i,"Item changed during payment.");
-  await moveItem(source,[dest],i.id,n);
+  if(service)await service();
+  else{
+   assert(source.items.get(i.id)===i,"Item changed during payment.");
+   await moveItem(source,[dest],i.id,n);
+  }
   return {wallet:before[0],remaining:after[0]};
  }catch(e){
   const undo=actors.flatMap((a,j)=>matches(a,after[j])?[coinPatch(a,before[j])]:[]);
@@ -140,6 +144,7 @@ async function manage(a){
  const checks=items.map(i=>'<label style="display:block"><input type="checkbox" name="stock" value="'+esc(i.id)+'" '+(s?.stock.some(r=>r.id===i.id)?"checked":"")+'> '+esc(i.name)+" x "+i.system.quantity+" / "+format(i.system.price)+" each</label>").join("");
  const form=await prompt("Merchant / "+a.name,
   '<label><input type="checkbox" name="open" '+(s?"checked":"")+'> Open shop to all players</label>'+
+  (wearEnabled()?'<label>Blacksmith fee per lost point (% of base price, 0 disables)<input type="number" min="0" max="100" step="1" name="smith" required value="'+(s?.smith??0)+'"></label><small>For example, 5% per point costs 50% for a broken item.</small>':'')+
   '<label>Player buys at %<input type="number" min="1" max="1000" name="ask" value="'+(s?.ask??100)+'" required></label>'+
   '<label>Player sells at % (max 80% of asking rate)<input type="number" min="1" max="1000" name="bid" value="'+(s?.bid??50)+'" required></label>'+
   '<label><input type="checkbox" name="haggle" '+(s?.haggle?"checked":"")+'> Allow CHA bargaining (10%)</label>'+
@@ -156,7 +161,9 @@ async function manage(a){
    assert(eligible(a,i),"Stock changed. Reopen.");
    return itemRow(i);
   });
-  await save({id:a.id,name:a.name,version:foundry.utils.randomID(),ask,bid,stock,haggle:form.has("haggle")},a.id);
+  const smith=form.has("smith")?Number(form.get("smith")):s?.smith??0;
+  assert(valid(smith,0,100),"Invalid blacksmith fee.");
+  await save({id:a.id,name:a.name,smith,version:foundry.utils.randomID(),ask,bid,stock,haggle:form.has("haggle")},a.id);
  });
  ui.notifications.info(form.has("open")?"Shop updated.":"Shop closed.");
 }
@@ -189,6 +196,44 @@ export async function openShop(a){
  const tradeRequest={pc:a.id,shop:s.id,version:s.version,side,item:row.id,name:row.name,n,total,haggle};
  return ChatMessage.create({whisper:[...new Set([id,game.user.id])],content:esc(a.name+" requested / "+side+" "+n+" x "+row.name+" / "+s.name+" / "+format(total)),flags:{[ns]:{tradeRequest}}});
 }
+function repairQuote(req,user){
+ assert(gm()&&user?.active&&wearEnabled(),"Active GM and equipment wear required.");
+ const s=store(req.shop),npc=game.actors.get(req.shop),pc=game.actors.get(req.pc);
+ assert(s?.smith&&s.version===req.version&&merchant(npc)&&pc?.type==="character"&&pc.testUserPermission(user,"OWNER"),"Blacksmith, terms or owner changed.");
+ const i=pc.items.get(req.item),cost=repairCost(i,s.smith);
+ assert(i.name===req.name&&condition(i)===req.value&&cost===req.total,"Item or price changed. Ask for a new quote.");
+ payment(purse(pc),purse(npc),cost);
+ return {pc,npc,i,s,cost};
+}
+export async function repair(req,user){
+ const q=repairQuote(req,user);
+ const summary=q.pc.name+" / "+q.s.name+" / "+q.i.name+" "+req.value+"/10 to 10/10 / "+format(q.cost);
+ if(!user.isGM&&!await foundry.applications.api.DialogV2.confirm({window:{title:"Approve blacksmith repair"},content:"<p>"+esc(user.name+" / "+summary)+"</p>",defaultYes:false,rejectClose:false}))return "Repair declined / "+summary;
+ return queue(async()=>{
+  const {pc,npc,i,cost}=repairQuote(req,user);
+  assert(i===q.i&&npc===q.npc,"Item or merchant changed.");
+  const {wallet,remaining}=await exchange(npc,pc,i,1,cost,async()=>{
+   assert(pc.items.get(i.id)===i&&condition(i)===req.value&&repairCost(i,q.s.smith)===cost,"Item changed during payment.");
+   await i.update({"system.durability":10});
+   assert(condition(i)===10,"Repair cancelled.");
+  });
+  return "Repaired / "+summary+"\nTotal deducted "+format(cost)+" / Wallet "+format(amount(wallet))+" -> "+format(amount(remaining));
+ });
+}
+export async function openRepair(a,id){
+ const i=a.items.get(id),shops=stores().filter(s=>s.smith);
+ assert(wearEnabled()&&game.users.activeGM&&a.isOwner&&a.type==="character"&&game.actors.get(a.id)===a,"Use an owned character with an active GM.");
+ assert(shops.length,"No blacksmith is open. The GM can enable repairs in a merchant shop.");
+ const rows=shops.map(s=>({s,total:repairCost(i,s.smith)}));
+ const value=condition(i),name=i.name;
+ const form=await prompt("Blacksmith / "+a.name,"<p>"+esc(name+" / "+value+"/10 to 10/10")+"</p>"+
+  '<label>Full repair<select name="shop">'+rows.map(({s,total},n)=>'<option value="'+n+'">'+esc(s.name+" / "+format(total))+'</option>').join("")+'</select></label><small>Payment goes to the merchant after GM approval.</small>',"Confirm repair");
+ if(!form)return;
+ const {s,total}=rows[Number(form.get("shop"))];
+ payment(purse(a),{pp:0,gp:0,ep:0,sp:0,cp:0},total);
+ const req={pc:a.id,shop:s.id,version:s.version,item:id,name,value,total,side:"repair"};
+ return ChatMessage.create({whisper:[...new Set([game.users.activeGM.id,game.user.id])],content:esc(a.name+" requested repair / "+name+" / "+s.name+" / "+format(total)),flags:{[ns]:{tradeRequest:req}}});
+}
 export function registerShop(){
  game.settings.register(ns,"shops",{scope:"world",config:false,type:Array,default:[]});
  game.settings.register(ns,"shopApproval",{scope:"world",config:true,name:"Merchants - Require GM approval",type:Boolean,default:true,hint:"Disable for automatic purchases and standard catalog sales. Custom sales always require approval. The active GM must be connected."});
@@ -197,7 +242,7 @@ export function registerShop(){
   const req=msg.getFlag(ns,"tradeRequest");
   if(!req)return;
   let text;
-  try{text=await trade(structuredClone(req),msg.author)}
+  try{text=await (req.side==="repair"?repair:trade)(structuredClone(req),msg.author)}
   catch(e){text="Trade / "+e.message}
   await ChatMessage.create({whisper:[...new Set([game.user.id,userId])],content:esc(text).replaceAll("\n","<br>")});
  });

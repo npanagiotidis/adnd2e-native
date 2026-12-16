@@ -1,3 +1,12 @@
+import {rechargeRows,requestRecharge} from "./recharge.mjs";
+import {creationEnabled,supplies as creationSupplies,requestCreation} from "./creation.mjs";
+import {researchView,requestResearch} from "./research.mjs";
+import {scribingEnabled,supplies as scribeSupplies,requestScribe} from "./scribing.mjs";
+import {brewingEnabled,ingredients,requestBrew} from "./brewing.mjs";
+import {craftRows,requestCraft} from "./crafting.mjs";
+import {wearEnabled} from "./durability.mjs";
+import {openRepair} from "./shops.mjs";
+import {enabled as itemSavesEnabled,itemSaves} from "./item-saves.mjs";
 import {openShop} from "./shops.mjs";
 import {mountView} from "./mounts.mjs";
 import {askForSearch,sheetSkill} from "./searches.mjs";
@@ -20,7 +29,7 @@ import {career,grantXP,rollPath,correctPath,beginDual} from "./careers.mjs";
 import {advancement,levelUp} from "./advancement.mjs";
 import {catalog as equipment} from "./gear.mjs";
 import {rules,containers,inventoryRows,relocate} from "./load.mjs";
-const catalog=[...equipment,...containers,dayRations,water];
+const catalog=[...equipment,...containers,dayRations,water,...ingredients,...scribeSupplies,...creationSupplies];
 import {equip,worn,equipmentAC,weaponDamage} from "./items.mjs";
 import {conditionRows,conditions} from "./conditions.mjs";
 import {setSheetHP,conditionAction,connect,dispatch,actionLocal,playView,blocked} from "./play.mjs";
@@ -66,7 +75,7 @@ async function post(a,roll,label){
  await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:esc(label)});
 }
 async function die(formula){return new Roll(formula).evaluate()}
-function saveBonus(a,k){
+export function saveBonus(a,k){
  const {race:profile,className}=a.system.identity;
  const race=family(profile);
  if(profile==="Deep Gnome")return k==="poison"?2:3;
@@ -153,11 +162,12 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
   this.page??=monster?"Monster":a.getFlag?.("adnd2e-native","partyVault")?"Inventory":"Character";
   const r=a.items.get(id.raceItemId);
   const select=(name,issue="")=>({name,issue,selected:id.race===name||id.className===name||id.alignment===name});
-  return {...ctx,s,base,career:career(a),advance:advancement(a),shield:worn(a,"shield")?.name,ammo:worn(a,"ammo")?.name,
+  const prof=proficiencyView(a),brew=brewingEnabled(),creation=creationEnabled(),scribe=scribingEnabled(),wear=wearEnabled();
+  return {...ctx,s,base,magicResistance:innateMR(a),career:career(a),advance:advancement(a),shield:worn(a,"shield")?.name,ammo:worn(a,"ammo")?.name,
    bodies:bodies.map(name=>({name,selected:name===s.training.criticalBody})),
    sizes:["T","S","M","L","H","G"].map(name=>({name,selected:name===s.training.size})),
-   shopGM:game.user.isGM&&!a.isToken&&!a.hasPlayerOwner&&!a.getFlag?.("adnd2e-native","partyVault"),load:rules(a),npc:a.type==="npc",catalog:catalog.map(({name,type,system:v},index)=>({index,label:name+(v.quantity?" × "+v.quantity:"")+" · "+v.price*(v.quantity??1)/100+" gp"+(v.damageRoll?" · "+v.damageRoll+" / "+v.damageLarge:type==="armor"?" · "+(v.shield?"shield +":"AC ")+v.armorValue:"")})).sort((a,b)=>a.label.localeCompare(b.label)),
-   battlefield:battlefieldView(),activeSpells:activeSpells(a),moves:maneuverView(a),prof:proficiencyView(a),ab:abilityView(a),wornAC:equipmentAC(a),weapon:worn(a,"weapon")?.name,armor:worn(a,"armor")?.name,feat:features(a),play:playView(a),summoned:s.training.summoned==="Yes",magic:magicView(a),bookOpen:this.bookOpen,person:a.name,portrait:a.img,editable:this.isEditable,
+   creation:creation&&a.type==="character"&&!a.isToken,research:researchView(a),scribe:scribe&&a.type==="character"&&!a.isToken,brew:brew&&a.type==="character"&&!a.isToken,itemSaves:itemSavesEnabled(),shopGM:game.user.isGM&&!a.isToken&&!a.hasPlayerOwner&&!a.getFlag?.("adnd2e-native","partyVault"),load:rules(a),npc:a.type==="npc",catalog:catalog.map(({name,type,system:v},index)=>({index,label:name+(v.quantity?" × "+v.quantity:"")+" · "+v.price*(v.quantity??1)/100+" gp"+(v.damageRoll?" · "+v.damageRoll+" / "+v.damageLarge:type==="armor"?" · "+(v.shield?"shield +":"AC ")+v.armorValue:"")})).filter(row=>(wear||catalog[row.index].system.kind!=="repair-supplies")&&((brew&&game.user.isGM)||!ingredients.includes(catalog[row.index]))&&((scribe&&game.user.isGM)||!scribeSupplies.includes(catalog[row.index]))&&((creation&&game.user.isGM)||!creationSupplies.includes(catalog[row.index]))).sort((a,b)=>a.label.localeCompare(b.label)),
+   battlefield:battlefieldView(),activeSpells:activeSpells(a),moves:maneuverView(a),prof,ab:abilityView(a),wornAC:equipmentAC(a),weapon:worn(a,"weapon")?.name,armor:worn(a,"armor")?.name,feat:features(a),play:playView(a),summoned:s.training.summoned==="Yes",magic:magicView(a),bookOpen:this.bookOpen,person:a.name,portrait:a.img,editable:this.isEditable,
    damageTypes:Object.entries(damageTypes).map(([key,label])=>({key,label,selected:key===s.monster?.breathType})),damageRates:monster?rateRows(s.monster):[],
    monster,pages:(monster?["Monster",...tabs]:a.type==="character"?[...tabs.slice(0,5),"Companions",...tabs.slice(5)]:tabs).map(name=>({name,current:this.page===name})),
    races:Object.keys(races).map(n=>select(n,raceIssue(base.abilities,n))),
@@ -168,7 +178,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    actions:r?.system.actions,traits:r?.system.rules,elf:r?.name==="Elf",
    prone:a.statuses.has("prone"),ailments:conditionRows(a),conditionOptions:Object.entries(conditions).map(([key,[label]])=>({key,label})),
    effects:Array.from(a.allApplicableEffects(),e=>({name:e.name,id:e.id,injury:game.user.isGM&&!!e.getFlag('adnd2e-native','injury'),bleeding:game.user.isGM&&!!e.getFlag('adnd2e-native','injury')?.bleed,owned:e.parent===a&&e.getFlag("adnd2e-native","kind")!=="wounded",disabled:e.disabled})),
-   lights:lightView(a),mount:mountView(a),env:environmentView(a),companions:companionView(a),gear:inventoryRows(a),
+   lights:lightView(a),mount:mountView(a),env:environmentView(a),companions:companionView(a),gear:rechargeRows(a,craftRows(inventoryRows(a),prof.known)),
    notes:base.details.notes??""};
  }
  async _onRender(ctx,opts){
@@ -199,7 +209,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    if(!key||!this.isEditable)return;
    const val=el.type==="checkbox"?el.checked:el.type==="number"?el.valueAsNumber:el.value;
    try{
-    if(key.startsWith("monster.")&&!game.user.isGM)throw Error("GM only.");
+    if((key.startsWith("monster.")||["training.magicResistance","training.immuneThrough","training.spellImmunities"].includes(key))&&!game.user.isGM)throw Error("GM only.");
     if(key.startsWith("monster.damageRates."))return await this.document.update(ratePatch(key.split(".")[2],val));
     if(!el.checkValidity()||Number.isNaN(val)||key.startsWith("resources.coins.")&&!Number.isSafeInteger(val))throw Error("Check field value.");
     if(key==="resources.hitPoints.value"&&this.document.type==="character")return await setSheetHP(this.document,val);
@@ -277,9 +287,20 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
      if(blocked(a)&&!["shock","survive"].includes(arg))return warn("Unable to act.");
      return await abilityRoll(a,arg,root);
     }
+    if(cmd==="itemSaves")return await itemSaves(a);
+    if(cmd==="research")return await requestResearch(a,arg);
+    if(cmd==="scribe")return await requestScribe(a,arg);
+    if(cmd==="recharge")return await requestRecharge(a,arg);
+    if(cmd==="creation")return await requestCreation(a);
+    if(cmd==="brew")return await requestBrew(a);
+    if(cmd==="craft")return await requestCraft(a,arg);
+    if(cmd==="repair")return await openRepair(a,arg);
     if(cmd==="shop")return await openShop(a);
     if(cmd==="catalog"){
      const entry=catalog[Number(root.querySelector("[data-pick=gear]").value)];
+     if(creationSupplies.includes(entry)&&(!game.user.isGM||!creationEnabled()))return warn("GM only.");
+     if(scribeSupplies.includes(entry)&&(!game.user.isGM||!scribingEnabled()))return warn("GM only.");
+     if(ingredients.includes(entry)&&(!game.user.isGM||!brewingEnabled()))return warn("GM only.");
      if(entry)return await a.createEmbeddedDocuments("Item",[structuredClone(entry)]);
     }
     if(cmd==="path")return await rollPath(a,Number(arg),Number(btn.dataset.level),btn.dataset.name);

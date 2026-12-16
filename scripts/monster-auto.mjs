@@ -1,3 +1,4 @@
+import {fireWard} from "./potions.mjs";
 import {drainLevel} from "./energy.mjs";
 import {deal,damageResult,weaponType} from "./damage.mjs";
 import {isMonster} from "./monster.mjs";
@@ -66,21 +67,22 @@ export async function resolveBreath(a,targets,schedule,api){
  check(gm()&&targets.length&&hp(a).value>0,"Active GM and living source required.");
  check(!schedule.combat||!schedule.used,"Action already used.");
  check(targets.every(b=>b!==a&&hp(b).max>0&&b.system.combat.saves.breath>0),"Check maximum HP and breath saves on each target.");
- const damage=Math.max(0,await api.dice(a,p.damage,"Breath - "+p.shape)),requests=[];
+ const rolled=Math.max(0,await api.dice(a,p.damage,"Breath - "+p.shape)),requests=[];
  if(schedule.combat)await a.update({"system.training.round":schedule.key,"system.training.strikes":Math.max(1,schedule.maximum)});
  for(const b of targets){
   if(hp(b).value<=0)continue;
+  const {damage,bonus:resist}=fireWard(b,p.damageType,rolled,p.damage);
   if(b.hasPlayerOwner&&api.stats){
-   const {target,bonus}=api.stats(b,"breath",p.mod);
+   const {target,bonus}=api.stats(b,"breath",p.mod+resist);
    requests.push({state:"pending",uuid:b.uuid,name:b.name,category:"Breath",target,bonus,damage,half:true,damageType:p.damageType,monsterBreath:true});
-  }else await breathDamage(a,b,damage,await api.save(b,"breath",p.mod),api.adjust,p.damageType);
+  }else await breathDamage(a,b,damage,await api.save(b,"breath",p.mod+resist),api.adjust,p.damageType);
  }
  if(requests.length)await publishSaves(a,"Breath",requests);
 }
 export async function breathDamage(a,b,dmg,ok,adjust,kind){
  if(typeof ok!=="boolean")return;
  const n=ok?Math.floor(dmg/2):dmg;
- return deal(a,b,n,kind,adjust);
+ return deal(a,b,n,kind,adjust,ok===false);
 }
 export async function strikeEffect(a,b,row,api){
  if(!row?.effect||hp(b).value<=0)return;

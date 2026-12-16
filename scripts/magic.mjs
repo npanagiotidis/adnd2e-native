@@ -2,7 +2,7 @@ import {summonKind} from "./companions.mjs";
 import {requirements,configureCasting} from "./casting.mjs";
 import {areaShapes,compileRule,configureRule,ruleFor,ruleHint} from "./automation.mjs";
 import {restPatch} from "./party.mjs";
-import {classLevel} from "./core.mjs";
+import {classLevel,classGroup} from "./core.mjs";
 import {castHint} from "./spells.mjs";
 import {automatic,dispatch,sourceSpell} from "./play.mjs";
 import {specialist,innate} from "./traits.mjs";
@@ -62,6 +62,12 @@ for(const e of [...entries])if(e.kind==="priest"&&access.Ranger[e.level-1]?.incl
  entries.push({...e,kind:"ranger",id:e.id.replace("priest.","ranger.")});
 }
 const byId=new Map(entries.map(e=>[e.id,e]));
+const custom=a=>(a.system.magic?.research??[]).filter(v=>v.complete);
+export const spellById=(a,id)=>byId.get(id)??custom(a).find(e=>e.id===id);
+export function spellNameTaken(name){
+ const k=name.toLowerCase().replace(/\s+/g," ");
+ return ["attack","other","first aid"].includes(k)||name in Object.prototype||automatic(name)||!!summonKind(name)||entries.some(e=>e.name.toLowerCase()===k)||k in Object.prototype;
+}
 const traditions=a=>{
  const c=a.system.identity.className.split("/");
  return [(c.includes("Mage")||specialist(a)||c.includes("Bard"))&&"wizard",
@@ -78,18 +84,19 @@ export function magicView(a){
   const levels=capacity(a,kind).map((max,i)=>{
    const available=entries.filter(e=>e.kind===kind&&e.level===i+1&&
      (kind!=="priest"||(priest==="Cleric"?e.cleric:access[priest]?.[i]?.includes(e.position))));
+   available.push(...custom(a).filter(e=>e.kind===kind&&e.level===i+1));
    const bonus=wizard&&!!spec;
    const own=e=>bonus&&m.schools.includes(e.id+"="+spec.i);
    if(bonus)max++;
    const known=available.filter(e=>!wizard||m.known.includes(e.id)&&(!bonus||choices.some(c=>!c.barred&&m.schools.includes(e.id+"="+c.i))));
    const prepared=known.filter(e=>m.prepared.includes(e.id)).map(e=>{
     const builtin=automatic(e.name),rule=!builtin&&ruleFor(e.id);
-    return {...e,...requirements(e.name,e.kind,e.id),counter:e.name==="Dispel Magic",auto:builtin||!!rule||!!summonKind(e.name),configurable:!builtin&&game.user.isGM,area:Object.hasOwn(areaShapes,e.name),
-     hint:rule?ruleHint(compileRule(rule,sourceSpell(a,e.kind))):summonKind(e.name)?"GM selects a creature from Actors. A summoner token is required.":castHint(e.name,e.kind),qty:count(m.prepared,e.id)};
+    return {...e,canScribe:["wizard","priest"].includes(kind)&&classes(a).some(c=>classGroup(c)===kind)&&classLevel(a,kind)>=(wizard?9:7),...requirements(e.name,e.kind,e.id),counter:e.name==="Dispel Magic",auto:builtin||!!rule||!!summonKind(e.name),configurable:!builtin&&game.user.isGM,area:Object.hasOwn(areaShapes,e.name),
+     hint:rule?ruleHint(compileRule(rule,sourceSpell(a,e.kind))):summonKind(e.name)?"GM selects a creature from Actors. A summoner token is required.":e.description||castHint(e.name,e.kind),qty:count(m.prepared,e.id)};
    });
    const used=prepared.reduce((sum,e)=>sum+e.qty,0);
    const reserved=bonus&&!prepared.some(own);
-   return {level:i+1,key:kind+(i+1),max,used,free:max-used,full:used>=max,
+   return {kind,level:i+1,key:kind+(i+1),max,used,free:max-used,full:used>=max,
     known:known.map(e=>({...e,own:own(e),blocked:reserved&&used>=max-1&&!own(e)})),prepared,
     learn:wizard?available.filter(e=>!known.includes(e)):[]};
   });
@@ -126,7 +133,7 @@ export async function spellAction(a,cmd,id,damage,school,rear=false){
   if(cmd==="learn"||cmd==="rollLearn"){
    if(!levels.some(l=>l.learn.some(e=>e.id===id)))throw Error("Choose a new wizard spell.");
    const cap=intelligence(a.system.abilities.intelligence.value+a.system.abilities.intelligence.temporary).limit;
-   if(game.settings.get("adnd2e-native","intLimit")&&cap!==null&&!m.known.includes(id)&&m.known.filter(k=>byId.get(k)?.level===byId.get(id)?.level).length>=cap)throw Error("INT limit reached at this spell level.");
+   if(game.settings.get("adnd2e-native","intLimit")&&cap!==null&&!m.known.includes(id)&&m.known.filter(k=>spellById(a,k)?.level===spellById(a,id)?.level).length>=cap)throw Error("INT limit reached at this spell level.");
    const known=Array.from(new Set([...m.known,id]));
    const choice=view.choices.find(c=>!c.barred&&String(c.i)===school);
    if(view.spec&&!choice)throw Error("Choose an allowed school.");
@@ -134,7 +141,7 @@ export async function spellAction(a,cmd,id,damage,school,rear=false){
     const chance=intelligence(a.system.abilities.intelligence.value+a.system.abilities.intelligence.temporary).learn;
     const target=Math.min(100,Math.max(0,chance+(view.spec?(choice.primary?15:-15):0)));
     const roll=await new Roll("1d100").evaluate();
-    await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML(byId.get(id).name+" · Learn ≤ "+target+"% · "+(roll.total<=target?"Learned":"Failed"))});
+    await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML(spellById(a,id).name+" · Learn ≤ "+target+"% · "+(roll.total<=target?"Learned":"Failed"))});
     if(roll.total>target)return;
    }
    return await tracked(a,[],"Learn spell",()=>update(view.spec?{known,schools:[...m.schools.filter(x=>!x.startsWith(id+"=")),id+"="+school]}:{known}));
@@ -149,7 +156,7 @@ export async function spellAction(a,cmd,id,damage,school,rear=false){
    const keep=levels.flatMap(l=>l.prepared.map(e=>e.id));
    return await update({open:false,prepared:m.prepared.filter(v=>keep.includes(v))});
   }
-  const spell=byId.get(id);
+  const spell=spellById(a,id);
   const level=levels.find(l=>l.known.some(e=>e.id===id));
   if(!level||!spell)throw Error("Select an available spell.");
   const prepared=Array.from(m.prepared);
@@ -217,11 +224,11 @@ export function trimDrainedSpells(a,patch){
  }
  const slot=e=>e.kind+"."+e.level;
  const known=magic.known.filter(key=>{
-  const e=byId.get(key);
+  const e=spellById(a,key);
   return !e||e.kind!=="wizard"||limits.has(slot(e));
  });
  const prepared=magic.prepared.filter(key=>{
-  const e=byId.get(key);
+  const e=spellById(a,key);
   if(!e)return true;
   const k=slot(e),n=limits.get(k)??0;
   if(!n)return false;

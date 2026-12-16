@@ -123,7 +123,7 @@ export async function enchanted(n,roll,choose=async(k,options)=>options[0]){
  let charges=0,max=0;
  if(id===89){
   if(!/^(Oil|Philter|Elixir) of /.test(name))name="Potion of "+name;
-  charges=name==="Potion of Water Breathing"?(await roll("1d100")<=75?2:4):1;
+  charges=name==="Potion of Invisibility"?8:name==="Potion of Water Breathing"?(await roll("1d100")<=75?2:4):1;
  }else if(id===90){
   if(name.startsWith("#"))({name,charges}=await scroll(name,roll));
   else if(name!=="Map"){if(!cursed)name="Scroll of Protection from "+name;charges=1}

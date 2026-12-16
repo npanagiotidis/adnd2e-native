@@ -1,3 +1,4 @@
+import {restoreBindings} from "./magic-items.mjs";
 import {queue} from "./queue.mjs";
 import {immobile} from "./conditions.mjs";
 const ns="adnd2e-native";
@@ -71,7 +72,7 @@ export function registerGear(){
  const active=()=>game.user?.isGM&&game.user.id===game.users.activeGM?.id;
  function schedule(a){
   if(!active()||a?.documentName!=="Actor"||a.pack||!a.system?.training)return;
-  queue(()=>active()&&syncGear(a)).catch(err=>ui.notifications.warn(err.message));
+  queue(async()=>{if(active()){await restoreBindings(a);await syncGear(a)}}).catch(err=>ui.notifications.warn(err.message));
  }
  for(const op of ["create","update","delete"]){
   Hooks.on(op+"Item",i=>schedule(i.parent));

@@ -1,3 +1,4 @@
+import {potionActive} from "./potions.mjs";
 import {sightRange} from "./core.mjs";
 const ns="adnd2e-native";
 const flag=(a,kind)=>a?.effects?.find(e=>e.active&&!e.duration?.expired&&e.getFlag?.(ns,"kind")===kind);
@@ -9,9 +10,9 @@ export function waterProfile(v={}){
 }
 export function submerged(a){
  const data=flag(a,"hazard-water")?.getFlag(ns,"water");
- if(data)return data;
+ if(data)return potionActive(a,"Water Breathing")?{...data,breathing:true}:data;
  // Preserve underwater timers created before the water controls were introduced.
- return flag(a,"hazard-air")?.getFlag(ns,"exposure")?.label==="Underwater"?waterProfile():null;
+ return flag(a,"hazard-air")?.getFlag(ns,"exposure")?.label==="Underwater"?waterProfile({breathing:potionActive(a,"Water Breathing")}):null;
 }
 export function visibility(w,infra=0){
  if(w.murk)return 0;

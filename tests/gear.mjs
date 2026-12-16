@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import {catalog,totals} from "../scripts/gear.mjs";
 globalThis.foundry={applications:{api:{HandlebarsApplicationMixin:()=>class{}},sheets:{}}};
 const {initiativeSpeed,worn,equip,profile,equipmentAC,validDamage}=await import("../scripts/items.mjs");
-assert.equal(new Set(catalog.map(i=>i.name)).size,99);
+assert.equal(new Set(catalog.map(i=>i.name)).size,catalog.length);
+assert.equal(catalog.filter(i=>i.system.kind!=="repair-supplies").length,99);
+assert.equal(catalog.filter(i=>i.system.kind==="repair-supplies").length,1);
 const items=structuredClone(catalog);
 items.get=id=>items.find(i=>i.id===id);
 for(const i of items){

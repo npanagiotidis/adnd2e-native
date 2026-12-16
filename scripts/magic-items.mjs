@@ -1,3 +1,6 @@
+import {planPotion,drink,registerPotions} from "./potions.mjs";
+import {spellScroll,chooseScroll} from "./scrolls.mjs";
+import {canActivate,chooseDevice,approveDevice,planDevice,activateDevice} from "./devices.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native";
 const esc=s=>foundry.utils.escapeHTML(String(s));
@@ -9,28 +12,116 @@ export const concealed=i=>!!i?.system?.secretId;
 export function removable(i){
  check(!bound(i),"This item is bound. The GM must lift its curse first.");
 }
-const book=()=>game.journal.find(j=>j.getFlag(ns,"magicVault")===true);
+const book=()=>game.journal?.find(j=>j.getFlag(ns,"magicVault")===true);
 const secret=i=>game.user.isGM&&concealed(i)?book()?.getFlag(ns,"entry"+i.system.secretId):null;
+// Hidden loot keeps its original identity in the GM journal, including after release.
+export function curseOnEquip(i){
+ if(!concealed(i))return !!i.system.cursed;
+ check(active(),"An active GM is required to equip unidentified items.");
+ const entry=secret(i);
+ check(entry?.name,"Restore the GM magic journal before equipping this item.");
+ return !!(i.system.cursed||entry.hidden?.cursed);
+}
+export async function restoreBindings(a){
+ if(!active())return;
+ const updates=a.items.filter(i=>eligible(i)&&i.system.equipped&&!i.system.cursed&&concealed(i)&&secret(i)?.hidden?.cursed)
+  .map(i=>({_id:i.id,"system.cursed":true}));
+ if(updates.length)await a.updateEmbeddedDocuments("Item",updates);
+}
+export function requestEquip(a,i){
+ const gm=game.users.activeGM;
+ check(gm&&i.isOwner,"An active GM and owned item are required.");
+ return ChatMessage.create({whisper:[gm.id],content:esc("Equip "+i.name),
+  flags:{[ns]:{useMagic:{actor:a.uuid,id:i.id,equip:true,secretId:i.system.secretId}}}});
+}
+export async function releaseWearer(i){
+ check(active()&&eligible(i)&&i.system.equipped&&curseOnEquip(i),"Select a bound item.");
+ await i.update({"system.equipped":false,"system.cursed":true},{releaseBinding:true});
+ check(!i.system.equipped,"Item release cancelled.");
+}
+async function liftPermanently(i){
+ check(active()&&eligible(i),"Active GM required.");
+ const patch={"system.cursed":false};
+ if(concealed(i)){
+  const r=secret(i);
+  check(r?.name,"Restore the GM magic journal first.");
+  if(r.hidden?.cursed){
+   // A copied item may refer to this same record. Only change this instance.
+   const id=foundry.utils.randomID(),j=book();
+   check(Object.values(j.ownership).every(v=>v<=0||v===-1),"Keep the magic journal private.");
+   await j.setFlag(ns,"entry"+id,{...r,hidden:{...r.hidden,cursed:false}});
+   check(j.getFlag(ns,"entry"+id)?.hidden?.cursed===false,"Cannot update GM record.");
+   patch["system.secretId"]=id;
+  }
+ }
+ await i.update(patch);
+}
+const ordinary=e=>e.active&&e.getFlag?.(ns,"kind")==="curse"&&e.getFlag?.(ns,"affliction")?.kind!=="ravenCurse";
+export async function selectCurse(b,rank){
+ check(active(),"Remove Curse requires the active GM.");
+ const options=[];
+ for(const i of b.items){
+  if(!eligible(i)||!i.system.equipped||!(bound(i)||secret(i)?.hidden?.cursed))continue;
+  const name=secret(i)?.name;
+  options.push({item:i,label:"Release wearer - "+i.name+(name?" ("+name+")":"")});
+ }
+ for(const e of b.effects)if(ordinary(e))options.push({effect:e,label:"Remove - "+e.name});
+ if(!options.length)return {};
+ const selected=await foundry.applications.api.DialogV2.prompt({
+  window:{title:"Remove Curse / GM / "+b.name},rejectClose:false,
+  content:'<p>Caster level '+rank+'. Select one curse. Released items stay cursed and bind again when equipped.</p><label>Target<select name="curse">'+
+   options.map((o,j)=>'<option value="'+j+'">'+esc(o.label)+'</option>').join("")+
+   '<option value="resist">Special curse resists (spend spell)</option></select></label>',
+  ok:{label:"Resolve",callback:(_,btn)=>btn.form.elements.curse.value}});
+ check(selected!=null,"Remove Curse cancelled.");
+ if(selected==="resist")return {};
+ const chosen=options[selected];
+ check(chosen&&(chosen.item||chosen.effect),"Select one curse.");
+ return chosen;
+}
+export async function resolveCurse(b,choice){
+ check(active(),"Active GM required.");
+ if(choice?.item){
+  const i=choice.item;
+  check(b.items.get(i.id)===i,"Bound item changed.");
+  await releaseWearer(i);
+  return b.name+" - released from "+i.name+". The item remains cursed.";
+ }
+ if(choice?.effect){
+  const e=choice.effect;
+  check(b.effects.some(v=>v===e)&&ordinary(e),"Curse changed.");
+  await b.deleteEmbeddedDocuments("ActiveEffect",[e.id]);
+  check(!b.effects.some(v=>v.id===e.id),"Curse removal cancelled.");
+  return b.name+" - ordinary curse lifted.";
+ }
+ return b.name+" - Remove Curse had no effect.";
+}
 export function magicView(i){
  if(!eligible(i))return null;
  const gm=game.user.isGM,s=i.system,hidden=concealed(i),record=secret(i);
  const charged=!hidden&&s.chargeMax>0;
- return {gm,hidden,charged,power:hidden?"":s.power,canUse:charged&&!!i.actor&&i.isOwner&&s.charges>=s.chargeCost,
-  trueName:record?.name,curse:gm&&s.cursed,bound:bound(i),visible:gm||charged||hidden||s.power};
+ return {gm,hidden,charged,power:hidden?"":s.power,canUse:charged&&!!i.actor&&i.isOwner&&canActivate(i),
+  trueName:record?.name,curse:gm&&!!(s.cursed||record?.hidden?.cursed),bound:bound(i)||!!(s.equipped&&record?.hidden?.cursed),visible:gm||charged||hidden||s.power};
 }
 export async function conceal(i,alias){
  check(active()&&eligible(i)&&!concealed(i),"Active GM only. Check identification.");
  alias=alias.trim();
  check(alias&&alias!==i.name&&alias.length<=100,"Choose a different public name.");
  const id=await recordMagic(i);
- await i.update({name:alias,"system.secretId":id,"system.power":"","system.notes":"","system.description":""});
+ await i.update({name:alias,"system.secretId":id,"system.identifyClues":"","system.power":"","system.notes":"","system.description":""});
 }
-export async function recordMagic(i,generated=false){
- check(active()&&eligible(i)&&!concealed(i),"Active GM and visible magic item required.");
+export async function magicJournal(){
+ check(active(),"Active GM required.");
  let j=book();
  if(!j)j=await CONFIG.JournalEntry.documentClass.create({name:"Magic items - GM records",ownership:{default:0},flags:{[ns]:{magicVault:true}}},{renderSheet:false});
  check(j&&Object.values(j.ownership).every(v=>v<=0||v===-1),"Keep the magic journal private to GMs.");
+ return j;
+}
+export async function recordMagic(i,generated=false){
+ check(active()&&eligible(i)&&!concealed(i),"Active GM and visible magic item required.");
+ const j=await magicJournal();
  const id=foundry.utils.randomID(),s=i.system;
+
  const hidden=generated?{charges:s.charges??0,chargeMax:s.chargeMax??0,chargeCost:s.chargeCost??1,cursed:!!s.cursed}:null;
  await j.setFlag(ns,"entry"+id,{hidden,name:i.name,power:s.power||"",notes:s.notes||"",description:s.description||""});
  check(j.getFlag(ns,"entry"+id)?.name===i.name,"Could not save this item.");
@@ -41,7 +132,7 @@ export async function identifyItem(i){
  const r=secret(i);
  check(r?.name,"Missing GM record. Restore the original world journal.");
  const restored=r.hidden?{"system.charges":r.hidden.charges,"system.chargeMax":r.hidden.chargeMax,"system.chargeCost":r.hidden.chargeCost,"system.cursed":r.hidden.cursed}:{};
- await i.update({...restored,name:r.name,"system.secretId":"","system.power":r.power,"system.notes":r.notes,"system.description":r.description});
+ await i.update({...restored,name:r.name,"system.secretId":"","system.identifyClues":"","system.power":r.power,"system.notes":r.notes,"system.description":r.description});
  // Other copies in this world may still reference this record.
 }
 export async function configure(i,values){
@@ -63,13 +154,16 @@ async function setup(i){
  ok:{label:"Save",callback:(_,btn)=>{const e=btn.form.elements;return {power:e.power.value,chargeMax:e.max.valueAsNumber,charges:e.n.valueAsNumber,chargeCost:e.cost.valueAsNumber,cursed:e.curse.checked}}}});
  if(v)await queue(()=>configure(i,v));
 }
-export function spend(i,user,expected){
+export function spend(i,user,expected,req={},approved=null){
  return queue(async()=>{
   check(active()&&eligible(i)&&i.actor?.items.get(i.id)===i&&(user.isGM||i.actor.testUserPermission(user,"OWNER")),"Item owner required.");
   const s=i.system;
+  check(!spellScroll(i),"Choose a scroll spell first.");
   check(!concealed(i)&&!s.ground&&!s.bag&&s.quantity===1,"Identify, pick up and unpack the item first.");
-  check(s.chargeMax>0&&s.charges===expected&&s.chargeCost>=1&&s.charges>=s.chargeCost,"Charges changed or insufficient. Check the item.");
+  check(s.chargeMax>0&&s.charges===expected&&s.chargeCost>=1&&s.charges>=(req.power?1:s.chargeCost),"Charges changed or insufficient. Check the item.");
   const actor=i.actor;
+  const plan=req.power?planDevice(i,req,user,api,approved):null;
+  const potion=plan?null:await planPotion(i,api);
   const formula=/^Potion of Healing$/i.test(i.name)?"2d4+2":/^Potion of Extra-healing$/i.test(i.name)?"3d8+3":null;
   let roll,before;
   if(formula){
@@ -79,10 +173,15 @@ export function spend(i,user,expected){
    roll=await new Roll(formula).evaluate();
    check(actor.items.get(i.id)===i&&i.system.charges===expected&&!concealed(i)&&!i.system.ground&&!i.system.bag&&actor.system.resources.hitPoints.value===before&&!api.isDead(actor),"Item or HP changed. Try again.");
   }
-  const left=s.charges-s.chargeCost;
-  const content="<b>"+esc(i.name)+"</b> - "+esc(i.actor.name)+"<br>"+esc(s.power||"Activated")+"<br>Charges "+left+" / "+s.chargeMax;
-  await i.update({"system.charges":left});
+  const left=s.charges-(plan?.p.cost??s.chargeCost);
+  const content="<b>"+esc(i.name)+"</b> - "+esc(i.actor.name)+"<br>"+esc(plan?plan.p.name+" / "+plan.targets.map(b=>b.name).join(", "):s.power||"Activated")+"<br>Charges "+left+" / "+s.chargeMax;
+  if(potion)return drink(i,potion,api,expected,left,content);
+  await i.update({...plan?.patch,"system.charges":left});
   check(i.system.charges===left,"Charge update cancelled.");
+  if(plan){
+   await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor}),content});
+   return activateDevice(i,plan,api);
+  }
   if(roll){
    try{
     await api.adjust(actor,actor,roll.total);
@@ -96,13 +195,102 @@ export function spend(i,user,expected){
   await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:i.actor}),content});
  });
 }
+const studyItem=i=>eligible(i)&&concealed(i)&&!i.system.ground&&!i.system.bag&&i.system.quantity>0;
+const dialog=options=>foundry.applications.api.DialogV2.prompt({...options,rejectClose:false});
+export async function chooseStudy(a,rank){
+ const items=a.items.filter(studyItem);
+ check(items.length,"Carry an unpacked unidentified item first.");
+ const rows=items.map((i,n)=>'<label>'+esc(i.name)+' (#'+(n+1)+') <input type="number" name="n'+n+'" value="0" min="0" max="'+rank+'" step="1"></label>');
+ const selection=await dialog({window:{title:"Identify - "+a.name},
+  content:"<p>Allocate up to "+rank+" attempts. Each attempt can reveal one property. A failed reading blocks further attempts on that item until you gain a level.</p>"+rows.join("<br>"),
+  ok:{label:"Request reading",callback:(_,btn)=>items.map((i,n)=>({id:i.id,key:i.system.secretId,count:btn.form.elements["n"+n].valueAsNumber})).filter(v=>v.count!==0)}});
+ if(!selection)return null;
+ check(selection.length&&selection.every(v=>Number.isSafeInteger(v.count)&&v.count>0)&&selection.reduce((s,v)=>s+v.count,0)<=rank,"Choose one to "+rank+" attempts in total.");
+ return selection;
+}
+function current(a,row){
+ const i=a.items.get(row.id);
+ check(active()&&studyItem(i)&&i.system.secretId===row.key,"Item changed or GM unavailable. Check inventory.");
+ return i;
+}
+function privateBook(){
+ const j=book();
+ check(j&&Object.values(j.ownership).every(v=>v<=0||v===-1),"Restore the private GM magic journal first.");
+ return j;
+}
+function blockedReading(a,row){
+ const last=privateBook().getFlag(ns,"failed"+row.key)??[];
+ return last.some(v=>v.caster===a.uuid&&v.level>=a.system.identity.level);
+}
+export async function prepareStudy(a,rank,rows,scroll){
+ check(active(),"Active GM required for Identify.");
+ check(Number.isSafeInteger(rank)&&rank>0&&Array.isArray(rows)&&rows.length&&rows.length<=rank,"Invalid Identify request.");
+ const seen=new Set();
+ let total=0;
+ const summary=rows.map(row=>{
+  check(row&&typeof row.id==="string"&&Number.isSafeInteger(row.count)&&row.count>0&&(total+=row.count)<=rank&&!seen.has(row.key),"Invalid or duplicate Identify attempts.");
+  seen.add(row.key);
+  const i=current(a,row);
+  check(!blockedReading(a,row),i.name+" - wait until the caster gains a level.");
+  const r=secret(i);
+  check(r?.name,"Missing private magic record.");
+  return "<li>"+esc(i.name)+" ("+esc(r.name)+") x "+row.count+"</li>";
+ });
+ const chance=await dialog({window:{title:"Identify - GM approval"},
+  content:"<p>"+esc(a.name)+" / caster level "+rank+"</p><ul>"+summary.join("")+"</ul><p>"+(scroll?"Confirm handling.":"Confirm eight hours of preparation, handling and components.")+" Resolve Constitution loss and recovery manually. Closing cancels before spending the spell.</p>"+
+   '<label>Success chance (%)<input type="number" name="chance" min="0" max="100" step="1" required value="'+Math.min(90,rank*10)+'"></label>',
+  ok:{label:"Approve cast",callback:(_,btn)=>btn.form.elements.chance.valueAsNumber}});
+ if(chance==null||chance===false)return null;
+ check(Number.isInteger(chance)&&chance>=0&&chance<=100,"Invalid Identify chance.");
+ for(const row of rows)current(a,row);
+ return {rows,chance};
+}
+async function clue(i,title){
+ const key=i.system.secretId,r=secret(i);
+ check(active()&&r?.name,"Missing GM record.");
+ const details=[r.name,r.power,r.notes,r.description,r.hidden?.cursed||i.system.cursed?"Cursed":"",i.system.identifyClues].filter(Boolean).map(s=>"<p>"+esc(s)+"</p>").join("");
+ const text=await dialog({window:{title},content:"<strong>GM reference only</strong>"+details+
+  '<label>New clue visible on the item<textarea name="clue" maxlength="400" placeholder="Describe one property without exact bonuses or charges"></textarea></label>',
+  ok:{label:"Share clue",callback:(_,btn)=>btn.form.elements.clue.value.trim()}});
+ if(!text)return "";
+ check(active()&&i.system.secretId===key&&(!i.actor||i.actor.items.get(i.id)===i)&&text.length<=400,"Item changed. Check the clue.");
+ await i.update({"system.identifyClues":[i.system.identifyClues,text].filter(Boolean).join(" / ")});
+ return text;
+}
+export async function resolveStudy(a,study,author){
+ const {rows,chance}=study;
+ const recipients=[game.user.id];
+ const user=game.users.get(author);
+ if(user&&user.id!==game.user.id&&a.testUserPermission(user,"OWNER"))recipients.push(user.id);
+ for(const row of rows){
+  for(let n=1;n<=row.count;n++){
+   const i=current(a,row);
+   const title="Identify - "+i.name+" ("+n+"/"+row.count+")";
+   const roll=await new Roll("1d100").evaluate();
+   await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:esc(title+" / "+chance+"%"),whisper:[game.user.id]},{rollMode:"selfroll"});
+   current(a,row);
+   const failed=roll.total>chance;
+   if(failed){
+    const j=privateBook(),key="failed"+row.key;
+    const others=(j.getFlag(ns,key)??[]).filter(v=>v.caster!==a.uuid);
+    await j.setFlag(ns,key,[...others,{caster:a.uuid,level:a.system.identity.level}]);
+   }
+   const result=failed?"No reading. Try again after gaining a level.":await clue(i,title)||"No information shared.";
+   await ChatMessage.create({whisper:recipients,content:esc(title+" - "+result)});
+   if(failed)break;
+  }
+ }
+}
 export async function magicAction(i,action){
  check(eligible(i),"Select an item.");
  if(action==="use"){
   const gm=game.users.activeGM;
   check(gm&&i.actor&&i.isOwner,"An active GM and owned item are required.");
-  if(active())return spend(i,game.user,i.system.charges);
-  return ChatMessage.create({whisper:[gm.id],content:"Activate "+esc(i.name),flags:{[ns]:{useMagic:{actor:i.actor.uuid,id:i.id,expected:i.system.charges}}}});
+  if(spellScroll(i))return chooseScroll(i,api.dispatch);
+  const expected=i.system.charges,device=await chooseDevice(i);
+  if(!device)return;
+  if(active())return spend(i,game.user,expected,device);
+  return ChatMessage.create({whisper:[gm.id],content:"Activate "+esc(i.name),flags:{[ns]:{useMagic:{actor:i.actor.uuid,id:i.id,expected,...device}}}});
  }
  check(active(),"Use the active GM for item changes.");
  if(action==="setup")return setup(i);
@@ -113,8 +301,10 @@ export async function magicAction(i,action){
  }
  return queue(async()=>{
   check(active(),"Active GM only.");
+  if(action==="clue")return clue(i,"Reveal one property");
   if(action==="identify")return identifyItem(i);
-  if(action==="lift")return i.update({"system.cursed":false});
+  if(action==="release")return releaseWearer(i);
+  if(action==="lift")return liftPermanently(i);
   if(action==="refill"&&i.system.chargeMax>0)return i.update({"system.charges":i.system.chargeMax});
   throw Error("Unknown item action.");
  });
@@ -122,23 +312,38 @@ export async function magicAction(i,action){
 let api;
 export function registerMagicItems(options={}){
  api=options;
+ registerPotions();
  Hooks.on("createChatMessage",async(msg,opts,userId)=>{
   if(!active()||!msg.author?.active||msg.author.id!==userId)return;
   const req=msg.getFlag(ns,"useMagic");
-  if(typeof req?.actor!=="string"||typeof req.id!=="string"||!Number.isInteger(req.expected))return;
+  if(typeof req?.actor!=="string"||typeof req.id!=="string"||(!req.equip&&!Number.isInteger(req.expected)))return;
   try{
    const a=await fromUuid(req.actor);
    if(a?.documentName!=="Actor"||a.pack||!a.testUserPermission(msg.author,"OWNER"))return;
-   await spend(a.items.get(req.id),msg.author,req.expected);
+   const item=a.items.get(req.id);
+   if(req.equip===true){
+    await queue(async()=>{
+     check(active()&&a.testUserPermission(msg.author,"OWNER")&&item&&a.items.get(req.id)===item&&concealed(item)&&item.system.secretId===req.secretId&&!item.system.equipped,"Equipment changed.");
+     await api.equip(a,item.id);
+    });
+    return;
+   }
+   check(item&&item.system.charges===req.expected,"Item or charges changed.");
+   const approved=req.power?await approveDevice(item,req,msg.author):null;
+   await spend(item,msg.author,req.expected,req,approved);
   }catch(e){await ChatMessage.create({whisper:[userId,game.user.id],content:esc(e.message)})}
  });
  Hooks.on("preDeleteItem",i=>{if(bound(i)){ui.notifications.warn("Lift the curse first.");return false}});
- Hooks.on("preUpdateItem",(i,change)=>{
+ Hooks.on("preUpdateItem",(i,change,options={})=>{
   if(!eligible(i))return;
   const s={...change.system};
   for(const [k,v] of Object.entries(change))if(k.startsWith("system."))s[k.slice(7)]=v;
-  if(!game.user.isGM&&["cursed","secretId","chargeMax","charges","chargeCost","power"].some(k=>k in s))return false;
-  if(bound(i)&&(s.equipped===false||s.ground||s.bag||s.quantity===0))return false;
+  if(!game.user.isGM&&concealed(i)&&"name" in change&&change.name!==i.name)return false;
+  if(!game.user.isGM&&"name" in change&&change.name!==i.name&&(spellScroll(i)||spellScroll({type:i.type,system:i.system,name:change.name})))return false;
+  if(!game.user.isGM&&["cursed","secretId","scribeId","inscription","chargeMax","charges","chargeCost","power"].some(k=>k in s))return false;
+  if(concealed(i)&&s.equipped===true&&!i.system.equipped&&!active())return false;
+  const release=active()&&options.releaseBinding===true&&s.equipped===false&&s.cursed===true;
+  if(bound(i)&&((s.equipped===false&&!release)||s.ground||s.bag||s.quantity===0))return false;
   if((i.system.chargeMax||i.system.cursed)&&s.quantity!=null&&s.quantity!==1)return false;
  });
 }

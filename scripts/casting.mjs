@@ -120,29 +120,39 @@ export async function dismiss(a,id){
 }
 export function dispelTarget(rank,other){return Math.max(2,Math.min(20,11+other-rank))}
 export async function dispel(a,b,rank,dice){
- let count=0;
- for(const e of [...b.effects]){
-  if(!e.active)continue;
+ // One check per casting on this target, including effects with several components.
+ const groups=new Map();
+ for(const e of b.effects){
+  if(!e.active||e.duration?.expired||e.getFlag(ns,"potion"))continue;
   const data=effectData(e),kind=e.getFlag(ns,"kind");
-  if(!data&&(!e.origin||!known.has(kind)))continue;
-  const caster=await fromUuid(data?.caster??e.origin);
-  const target=dispelTarget(rank,data?.rank??caster?.system?.identity?.level??rank);
-  const own=(data?.caster??e.origin)===a.uuid;
-  const ok=own||await dice(a,"1d20","Dispel "+e.name+" - need "+target+"+")>=target;
+  if(expired(data)||(!data&&(!e.origin||!known.has(kind))))continue;
+  const source=data?.caster||e.origin;
+  const key=data?.id?JSON.stringify([source,data.id]):e;
+  if(!groups.has(key))groups.set(key,{data,source,effects:[]});
+  groups.get(key).effects.push(e);
+ }
+ if(!groups.size)return note(a,b.name+" - no dispellable spells");
+ for(const {data,source,effects} of groups.values()){
+  const caster=source===a.uuid?a:source?await fromUuid(source):null;
+  const own=source===a.uuid;
+  const original=data?.rank||caster?.system?.identity?.level;
+  const target=dispelTarget(rank,original||rank);
+  const title=b.name+" - "+(data?.name||effects[0].name);
+  const roll=own?null:await dice(a,"1d20","Dispel "+title+" - need "+target+"+");
+  const ok=own||roll>=target;
   if(ok){
-   await e.delete();
+   for(const e of effects)await e.delete();
    if(data?.focus&&caster?.system.magic.focus===data.id&&!owned(caster,data.id).length){
     includeActor(caster);await caster.update({"system.magic.focus":""});
    }
   }
-  await note(a,b.name+" - "+e.name+(ok?" dispelled":" remains"));
-  count++;
+  const check=own?"own spell, automatic":"caster level "+rank+" vs "+(original||"unknown (equal assumed)")+" / d20 "+roll+" vs "+target+"+";
+  await note(a,title+" - "+check+" - "+(ok?"dispelled":"remains"));
  }
- if(!count)await note(a,b.name+" - no dispellable spells");
 }
 export function pendingCast(a,b){
  const p=plan(findMember(b));
- return !!(a.uuid!==b.uuid&&p?.status==="pending"&&p.x.id&&b.system.magic.prepared.includes(p.x.id));
+ return !!(a.uuid!==b.uuid&&p?.status==="pending"&&p.x.id&&(p.x.scroll||b.system.magic.prepared.includes(p.x.id)));
 }
 export async function expireSpells(){
  if(game.user!==game.users.activeGM)return;
