@@ -1,3 +1,4 @@
+import {registerMagicLibrary} from "./magic-library.mjs";
 import {registerRelics} from "./relics.mjs";
 import {registerIntelligent} from "./intelligent.mjs";
 import {registerRecharge} from "./recharge.mjs";
@@ -286,6 +287,7 @@ Hooks.once("init", () => {
   registerRecharge(blocked,saveBonus);
   registerIntelligent();
   registerRelics();
+  registerMagicLibrary();
   registerShop();
   registerBattlefield(opportunityAttack);
   registerMounts();

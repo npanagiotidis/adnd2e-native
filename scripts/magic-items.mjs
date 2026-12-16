@@ -1,3 +1,4 @@
+import {artRoot} from "./magic-art.mjs";
 import {planPotion,drink,registerPotions} from "./potions.mjs";
 import {spellScroll,chooseScroll} from "./scrolls.mjs";
 import {canActivate,chooseDevice,approveDevice,planDevice,activateDevice} from "./devices.mjs";
@@ -108,7 +109,7 @@ export async function conceal(i,alias){
  alias=alias.trim();
  check(alias&&alias!==i.name&&alias.length<=100,"Choose a different public name.");
  const id=await recordMagic(i);
- await i.update({name:alias,"system.secretId":id,"system.identifyClues":"","system.power":"","system.notes":"","system.description":""});
+ await i.update({...(i.img?.startsWith(artRoot)?{img:"icons/svg/item-bag.svg"}:{}),name:alias,"system.secretId":id,"system.identifyClues":"","system.power":"","system.notes":"","system.description":""});
 }
 export async function magicJournal(){
  check(active(),"Active GM required.");
@@ -123,7 +124,7 @@ export async function recordMagic(i,generated=false){
  const id=foundry.utils.randomID(),s=i.system;
 
  const hidden=generated?{charges:s.charges??0,chargeMax:s.chargeMax??0,chargeCost:s.chargeCost??1,cursed:!!s.cursed}:null;
- await j.setFlag(ns,"entry"+id,{hidden,name:i.name,power:s.power||"",notes:s.notes||"",description:s.description||""});
+ await j.setFlag(ns,"entry"+id,{hidden,img:i.img?.startsWith(artRoot)?i.img:"",name:i.name,power:s.power||"",notes:s.notes||"",description:s.description||""});
  check(j.getFlag(ns,"entry"+id)?.name===i.name,"Could not save this item.");
  return id;
 }
@@ -132,6 +133,7 @@ export async function generatedCopy({item,alias}){
  if(alias){
   const id=await recordMagic(copy,true);
   copy.name=alias;
+  if(copy.img?.startsWith(artRoot))delete copy.img;
   Object.assign(copy.system,{secretId:id,power:"",charges:0,chargeMax:0,chargeCost:1,cursed:false,description:"",notes:""});
  }
  return copy;
@@ -141,7 +143,7 @@ export async function identifyItem(i){
  const r=secret(i);
  check(r?.name,"Missing GM record. Restore the original world journal.");
  const restored=r.hidden?{"system.charges":r.hidden.charges,"system.chargeMax":r.hidden.chargeMax,"system.chargeCost":r.hidden.chargeCost,"system.cursed":r.hidden.cursed}:{};
- await i.update({...restored,name:r.name,"system.secretId":"","system.identifyClues":"","system.power":r.power,"system.notes":r.notes,"system.description":r.description});
+ await i.update({...restored,...(r.img?.startsWith(artRoot)?{img:r.img}:{}),name:r.name,"system.secretId":"","system.identifyClues":"","system.power":r.power,"system.notes":r.notes,"system.description":r.description});
  // Other copies in this world may still reference this record.
 }
 export async function configure(i,values){

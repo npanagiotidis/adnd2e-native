@@ -1,3 +1,4 @@
+import {previewArt,itemArt} from "./magic-art.mjs";
 import {groups,rows,buildMagic} from "./magic-tables.mjs";
 import {generatedCopy} from "./magic-items.mjs";
 import {chest} from "./loot.mjs";
@@ -40,7 +41,9 @@ export async function makeEntry(key,die=roll){
  gm();
  const e=byKey.get(key);
  if(!e)throw Error("Unknown magic entry.");
- return buildMagic(e.id,e.label,e.special?{name:"Special"}:e.row,die,null,e.special?e.row:null);
+ const result=await buildMagic(e.id,e.label,e.special?{name:"Special"}:e.row,die,null,e.special?e.row:null);
+ result.item.img=previewArt(e.key);
+ return result;
 }
 export async function grantMagic(actor,{key,hidden},die=roll){
  gm();
@@ -107,6 +110,25 @@ function originalCategory(item){
  if(!label||!(id===105||id===108||notes.includes(" / "+label+". GM resolves powers.")))return;
  return label;
 }
+export async function applyArtwork(){
+ gm();
+ const pack=magicPack();
+ if(!pack||pack.documentName!=="Item")throw Error("Magic Items pack unavailable.");
+ if(pack.locked)throw Error("Unlock the Magic Items pack before applying artwork.");
+ const updates=[];
+ for(const item of await pack.getDocuments()){
+  if(!originalCategory(item)||item.system.secretId)continue;
+  const img=itemArt(item.name);
+  if(!img||item.img===img)continue;
+  if(item.img&&!["icons/svg/item-bag.svg","icons/svg/mystery-man.svg","icons/svg/item.svg","icons/svg/mystery-man-black.svg"].includes(item.img))continue;
+  updates.push({_id:item.id,img});
+ }
+ gm();
+ if(!updates.length)return 0;
+ const changed=await CONFIG.Item.documentClass.updateDocuments(updates,{pack:pack.collection});
+ if(changed.length!==updates.length)throw Error("Some images were not applied. Review the pack and retry.");
+ return changed.length;
+}
 export async function organizePack(){
  gm();
  const pack=magicPack();
@@ -126,21 +148,60 @@ export async function organizePack(){
 }
 
 // A world pack stores fixed identified copies. The browser rolls fresh copies on demand.
+const ns="adnd2e-native",setupKey="magicLibrarySetup";
+async function populate(pack,fresh){
+ gm();
+ const folders=await categoryFolders(pack,fresh);
+ const existing=fresh?[]:await pack.getDocuments();
+ const done=new Set(existing.map(i=>i.flags?.[ns]?.libraryKey).filter(Boolean));
+ const data=[];
+ for(const entry of library){
+  if(done.has(entry.key))continue;
+  const {item}=await makeEntry(entry.key);
+  item.folder=folders.get(entry.label);
+  item.flags={...item.flags,[ns]:{...item.flags?.[ns],libraryKey:entry.key}};
+  data.push(item);
+ }
+ gm();
+ if(!data.length)return 0;
+ const created=await CONFIG.Item.documentClass.createDocuments(data,{pack:pack.collection,renderSheet:false});
+ if(created.length!==data.length)throw Error("Incomplete Magic Items pack. Setup will resume on the next GM login.");
+ return created.length;
+}
 export async function createPack(){
  gm();
- const name="adnd2e-magic-items",label="AD&D 2E - Magic Items";
- if(game.packs.get("world."+name))throw Error("Magic Items pack already exists. Existing entries were left unchanged.");
- const data=[];
- for(const entry of library)data.push((await makeEntry(entry.key)).item);
- gm();
+ if(magicPack())throw Error("Magic Items pack already exists. Existing entries were left unchanged.");
  const collection=foundry.documents.collections.CompendiumCollection;
- const pack=await collection.createCompendium({name,label,type:"Item",ownership:{PLAYER:"NONE",TRUSTED:"NONE",ASSISTANT:"OWNER",GAMEMASTER:"OWNER"}});
- const folders=await categoryFolders(pack,true);
- data.forEach((item,n)=>item.folder=folders.get(library[n].label));
- gm();
- const created=await CONFIG.Item.documentClass.createDocuments(data,{pack:pack.collection,renderSheet:false});
- if(created.length!==data.length)throw Error("Incomplete pack. Review Magic Items before retrying.");
- return created.length;
+ const pack=await collection.createCompendium({name:"adnd2e-magic-items",label:"AD&D 2E - Magic Items",type:"Item",
+  ownership:{PLAYER:"NONE",TRUSTED:"NONE",ASSISTANT:"OWNER",GAMEMASTER:"OWNER"}});
+ return populate(pack,true);
+}
+
+// Only a pack whose initial import was interrupted may have missing entries filled in.
+export function setupMagicLibrary(){
+ return queue(async()=>{
+  if(!active())return;
+  const state=game.settings.get(ns,setupKey);
+  if(state==="complete")return;
+  const pack=magicPack();
+  if(!pack){
+   await game.settings.set(ns,setupKey,"creating");
+   await createPack();
+  }else{
+   if(pack.locked||pack.documentName!=="Item")return;
+   if(state==="creating")await populate(pack,false);
+   else{
+    await organizePack();
+    await applyArtwork();
+   }
+  }
+  gm();
+  await game.settings.set(ns,setupKey,"complete");
+ });
+}
+export function registerMagicLibrary(){
+ game.settings.register(ns,setupKey,{scope:"world",config:false,type:String,default:""});
+ Hooks.once("ready",()=>setupMagicLibrary().catch(e=>ui.notifications.warn("Magic Items: "+e.message)));
 }
 let browser;
 export function bindLibrary(panel,content){
@@ -157,7 +218,7 @@ export function bindLibrary(panel,content){
      '<input type="search" aria-label="Search magic items" placeholder="Search by name, category, table or cursed">'+
      '<select aria-label="Category"><option value="">All categories</option>'+groups.map(([,id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join("")+'</select>'+
      '<label><input type="checkbox" checked> Give unidentified &middot; Drag to a sheet or Party Loot. Variants roll on delivery.</label>'+
-     '<div style="display:flex;align-items:center;gap:8px"><span role="status" style="flex:1"></span><button type="button" data-pack>Create Foundry pack</button></div>'+
+     '<div style="display:flex;align-items:center;gap:8px"><span role="status" style="flex:1"></span><button type="button" data-art>Apply artwork</button><button type="button" data-pack>Create Foundry pack</button></div>'+
      '<div data-results style="overflow:auto;min-height:0"></div></div>';
    }
    _replaceHTML(html,root){
@@ -168,7 +229,7 @@ export function bindLibrary(panel,content){
      const entries=searchLibrary(q.value,category.value);
      get("[role=status]").textContent=entries.length+" / "+library.length+" entries";
      results.innerHTML=entries.map(e=>'<div draggable="true" data-entry="'+e.key+'" style="display:flex;align-items:center;gap:8px;cursor:grab;padding:7px;border-bottom:1px solid #8885">'+
-      '<div style="flex:1"><strong>'+esc(e.title)+'</strong><br><small>'+esc(e.label)+' / '+e.row.key+(e.row.cursed?" / Cursed":"")+'</small></div>'+
+      '<img draggable="false" loading="lazy" alt="" width="42" height="42" style="object-fit:contain;flex:none" src="'+previewArt(e.key)+'"><div style="flex:1"><strong>'+esc(e.title)+'</strong><br><small>'+esc(e.label)+' / '+e.row.key+(e.row.cursed?" / Cursed":"")+'</small></div>'+
       '<button type="button" style="width:auto">+ Party</button></div>').join("")||"<p>No matches. Try another category or name.</p>";
      results.scrollTop=0;
     };
@@ -184,6 +245,17 @@ export function bindLibrary(panel,content){
      if(row)deliver(null,payload(row.dataset.entry),panel);
     };
     const packLabel=()=>get("[data-pack]").textContent=magicPack()?"Organize folders":"Create Foundry pack";
+    const art=get("[data-art]");
+    art.hidden=!magicPack();
+    art.onclick=async()=>{
+     art.disabled=true;
+     try{
+      const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Apply magic artwork"},rejectClose:false,
+       content:"<p>Add bundled images to Magic Items with default icons? Custom images, folders and rolls will stay unchanged.</p>"});
+      if(ok)ui.notifications.info("Applied artwork to "+await queue(applyArtwork)+" items.");
+     }catch(e){ui.notifications.warn(e.message)}
+     finally{art.disabled=false}
+    };
     packLabel();
     get("[data-pack]").onclick=async event=>{
      const btn=event.currentTarget;
@@ -196,9 +268,9 @@ export function bindLibrary(panel,content){
       }
       const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Create world compendium"},rejectClose:false,
        content:"<p>Create "+library.length+" identified items in "+groups.length+" category folders in a new GM pack? Variants and charges roll once. Use the browser for unidentified loot.</p>"});
-      if(ok)ui.notifications.info("Created "+await createPack()+" magic items.");
+      if(ok)ui.notifications.info("Created "+await queue(createPack)+" magic items.");
      }catch(e){ui.notifications.warn(e.message)}
-     finally{btn.disabled=false;packLabel()}
+     finally{btn.disabled=false;packLabel();art.hidden=!magicPack()}
     };
     render();
    }

@@ -12,7 +12,8 @@ manifest = json.dumps(m, indent=2, ensure_ascii=False).encode()
 (out/"system.json").write_bytes(manifest)
 with zipfile.ZipFile(out/"system.zip","w",zipfile.ZIP_DEFLATED) as z:
     z.writestr("system.json",manifest)
-    for pattern in ["*.hbs","scripts/*.mjs","styles/*.css","README.md"]:
+    for pattern in ["*.hbs","scripts/*.mjs","styles/*.css","artwork/**/*","README.md"]:
         for p in sorted(Path(".").glob(pattern)):
-            z.write(p,p.as_posix())
+            if p.is_file():
+                z.write(p,p.as_posix())
 (out/"sha256.txt").write_text(hashlib.sha256((out/"system.zip").read_bytes()).hexdigest(),encoding="ascii")

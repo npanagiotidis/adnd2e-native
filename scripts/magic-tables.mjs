@@ -1,3 +1,4 @@
+import {itemArt} from "./magic-art.mjs";
 import {variant} from "./enchanted-gear.mjs";
 import {catalog} from "./gear.mjs";
 import {catalog as spells} from "./catalog.mjs";
@@ -118,7 +119,10 @@ export async function enchanted(n,roll,choose=async(k,options)=>options[0]){
  if(!Number.isInteger(n)||n<1||n>100)throw Error("Choose a magic category.");
  const [,id,label]=groups.find(([max])=>n<=max);
  const row=await draw(id,roll,choose);
- return buildMagic(id,label,row,roll,choose);
+ const result=await buildMagic(id,label,row,roll,choose);
+ const img=itemArt(result.item.name);
+ if(img)result.item.img=img;
+ return result;
 }
 export async function buildMagic(id,label,row,roll,choose,special){
  if(id===105||id===108)return gear(id,row,roll,choose,special);
