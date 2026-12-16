@@ -48,6 +48,8 @@
 <main><nav>{{#each pages}}<button type="button" data-nav="{{name}}">{{name}}</button>{{/each}}</nav>
 {{#if monster}}
 <section data-page="Monster" class="monster-sheet">
+{{#if monster.sourceLink}}<div class="row"><img src="{{portrait}}" alt="{{person}}" width="72" height="72" style="object-fit:contain"><div><strong>{{s.monster.variant}}</strong><br><a href="{{monster.sourceLink}}" target="_blank" rel="noopener noreferrer">Full entry on Complete Compendium</a>{{#if monster.artNote}}<br><small>{{monster.artNote}}</small>{{/if}}</div></div>{{/if}}
+{{#if monster.review}}<p><strong>GM review</strong> &middot; {{monster.review}}. Check the original values under Details before play.</p>{{/if}}
 <div class="monster-heading"><div><small>MONSTER RECORD</small><h2>{{person}}</h2></div><div><b>{{monster.award}} XP</b><small>per creature</small></div></div>
 <div class="monster-stats">
 <label>Hit Dice<input type="number" data-field="training.hd" value="{{base.training.hd}}" min="0" max="100" step="0.25"></label>
@@ -147,8 +149,9 @@
 <label>Variant / subtype<input type="text" data-field="monster.variant" value="{{base.monster.variant}}"></label>
 <label>Source book<input type="text" data-field="monster.source" value="{{base.monster.source}}"></label>
 <label>Page / reference<input type="text" data-field="monster.reference" value="{{base.monster.reference}}"></label></div>
-<label>Description<textarea rows="3" data-field="monster.description">{{base.monster.description}}</textarea></label>
-<label>Combat<textarea rows="3" data-field="monster.combatNotes">{{base.monster.combatNotes}}</textarea></label>
+<h2>Details</h2>
+<label>Description<textarea rows="5" data-field="monster.description">{{base.monster.description}}</textarea></label>
+<label>Combat<textarea rows="7" data-field="monster.combatNotes">{{base.monster.combatNotes}}</textarea></label>
 <label>Special attacks<textarea rows="3" data-field="monster.specialAttacks">{{base.monster.specialAttacks}}</textarea></label>
 <label>Special defenses<textarea rows="3" data-field="monster.specialDefenses">{{base.monster.specialDefenses}}</textarea></label>
 <label>Habitat / Society<textarea rows="3" data-field="monster.society">{{base.monster.society}}</textarea></label>

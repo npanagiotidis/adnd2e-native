@@ -57,3 +57,18 @@ await magicAction(i,"lift");assert.ok(!bound(i));await relocate(a,i.id,"ground")
 await assert.rejects(spend(i,p,5),/unpack/);
 game.user=p;assert.equal(hooks.preUpdateItem(i,{system:{charges:9}}),false);
 console.log("Concealment, GM record, loot transfer, owner request, duplicate charges, refill, curse and release OK");
+
+game.user=gm;
+const [charm]=await a.createEmbeddedDocuments("Item",[{type:"equipment",name:"Lucky charm",system:{quantity:1}}]);
+foundry.applications={api:{DialogV2:{prompt:async d=>d.ok.callback(null,{form:{elements:new Proxy({},{get:(_,key)=>({valueAsNumber:key==="saves"?2:0})})}})}}};
+await magicAction(charm,"equip-bonuses");
+assert.equal(magicView(charm).bonuses,"Saving throws +2");
+await conceal(charm,"Old coin");
+assert.equal(charm.system.equipBonuses,"");
+game.user=p;
+assert.equal(hooks.preUpdateItem(charm,{"system.equipBonuses":"{}"}),false);
+assert.equal(magicView(charm).bonuses,"");
+await assert.rejects(magicAction(charm,"equip-bonuses"),/GM/);
+game.user=gm;
+await identifyItem(charm);
+assert.equal(magicView(charm).bonuses,"Saving throws +2");

@@ -53,3 +53,16 @@ a.system.training.p0=76;
 await assert.rejects(sheetSkill(a,features,1),/unavailable/);
 assert.equal(rolls.length,0);
 console.log("Thief skills - modifiers, eligibility, detection, traps and private checks passed");
+
+a.system.training.p0=55;
+a.effects=["dexterity","climbing"].map(key=>({active:true,getFlag:(ns,k)=>k==="gearKey"?key:null}));
+assert.equal(rows()[0].goal,90);
+assert.equal(rows()[1].goal,25);
+assert.equal(rows()[6].goal,99);
+rolls.push(["1d100",98]);
+await sheetSkill(a,features,6);
+assert.match(log.at(-1).m.flavor,/Success/);
+a.system.identity.className="Fighter";
+assert.deepEqual(rows().map(r=>r.goal),[45,37,95]);
+a.effects=[];
+assert.equal(rows().length,0);

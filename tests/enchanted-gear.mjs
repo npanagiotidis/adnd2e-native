@@ -68,3 +68,28 @@ await assert.rejects(spend(p,gm,1),/cancel/);assert.equal(s.charges,1);
 registerMagicItems({adjust,isDead:()=>false});await spend(p,gm,1);
 assert.deepEqual(rolls,["2d4+2","3d8+3"]);
 console.log("Protection, identification, strength, speed, potion charges and recovery OK");
+
+// Passive modifiers must be reversible and must not feed back into their own rank.
+items.length=0;
+a.system.abilities.dexterity.value=13;
+a.system._source.abilities={dexterity:{value:13,temporary:0}};
+const gloves=add("Gauntlets of Dexterity");
+await syncGear(a);
+assert.deepEqual(changes(),[[2]]);
+a.system.abilities.dexterity.temporary=2;
+await syncGear(a);
+assert.deepEqual(changes(),[[2]]);
+gloves.equipped=false;
+const custom=add("Silver token");
+custom.equipBonuses=JSON.stringify({ac:2,saves:1,damage:-1,initiative:2,charisma:3,invalid:9});
+const second=add("Silver token");
+second.equipBonuses=custom.equipBonuses;
+await syncGear(a);
+assert.deepEqual(changes(),[[-2,1,-1,-2,3]]);
+custom.equipped=second.equipped=false;
+await syncGear(a);assert.equal(effects.length,0);
+custom.equipped=true;custom.secretId="hidden";
+await syncGear(a);assert.equal(effects.length,0);
+custom.secretId="";custom.equipBonuses='{"ac":99,"damage":-2}';
+await syncGear(a);assert.deepEqual(changes(),[[-2]]);
+custom.ground=true;await syncGear(a);assert.equal(effects.length,0);

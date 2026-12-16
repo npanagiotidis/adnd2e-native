@@ -1,3 +1,5 @@
+import {editWards} from "./gear-wards.mjs";
+import {bonusSummary,editBonuses} from "./equip-bonuses.mjs";
 import {artRoot} from "./magic-art.mjs";
 import {planPotion,drink,registerPotions} from "./potions.mjs";
 import {spellScroll,chooseScroll} from "./scrolls.mjs";
@@ -101,15 +103,16 @@ export function magicView(i){
  if(!eligible(i))return null;
  const gm=game.user.isGM,s=i.system,hidden=concealed(i),record=secret(i);
  const charged=!hidden&&s.chargeMax>0;
- return {gm,hidden,charged,power:hidden?"":s.power,canUse:charged&&!!i.actor&&i.isOwner&&canActivate(i),
-  trueName:record?.name,curse:gm&&!!(s.cursed||record?.hidden?.cursed),bound:bound(i)||!!(s.equipped&&record?.hidden?.cursed),visible:gm||charged||hidden||s.power};
+ const bonuses=bonusSummary(i);
+ return {gm,hidden,charged,bonuses,power:hidden?"":s.power,canUse:charged&&!!i.actor&&i.isOwner&&canActivate(i),
+  trueName:record?.name,curse:gm&&!!(s.cursed||record?.hidden?.cursed),bound:bound(i)||!!(s.equipped&&record?.hidden?.cursed),visible:gm||charged||hidden||s.power||!!bonuses};
 }
 export async function conceal(i,alias){
  check(active()&&eligible(i)&&!concealed(i),"Active GM only. Check identification.");
  alias=alias.trim();
  check(alias&&alias!==i.name&&alias.length<=100,"Choose a different public name.");
  const id=await recordMagic(i);
- await i.update({...(i.img?.startsWith(artRoot)?{img:"icons/svg/item-bag.svg"}:{}),name:alias,"system.secretId":id,"system.identifyClues":"","system.power":"","system.notes":"","system.description":""});
+ await i.update({...(i.img?.startsWith(artRoot)?{img:"icons/svg/item-bag.svg"}:{}),name:alias,"system.equipBonuses":"","system.secretId":id,"system.identifyClues":"","system.power":"","system.notes":"","system.description":""});
 }
 export async function magicJournal(){
  check(active(),"Active GM required.");
@@ -124,7 +127,7 @@ export async function recordMagic(i,generated=false){
  const id=foundry.utils.randomID(),s=i.system;
 
  const hidden=generated?{charges:s.charges??0,chargeMax:s.chargeMax??0,chargeCost:s.chargeCost??1,cursed:!!s.cursed}:null;
- await j.setFlag(ns,"entry"+id,{hidden,img:i.img?.startsWith(artRoot)?i.img:"",name:i.name,power:s.power||"",notes:s.notes||"",description:s.description||""});
+ await j.setFlag(ns,"entry"+id,{hidden,equipBonuses:s.equipBonuses||"",img:i.img?.startsWith(artRoot)?i.img:"",name:i.name,power:s.power||"",notes:s.notes||"",description:s.description||""});
  check(j.getFlag(ns,"entry"+id)?.name===i.name,"Could not save this item.");
  return id;
 }
@@ -134,7 +137,7 @@ export async function generatedCopy({item,alias}){
   const id=await recordMagic(copy,true);
   copy.name=alias;
   if(copy.img?.startsWith(artRoot))delete copy.img;
-  Object.assign(copy.system,{secretId:id,power:"",charges:0,chargeMax:0,chargeCost:1,cursed:false,description:"",notes:""});
+  Object.assign(copy.system,{secretId:id,equipBonuses:"",power:"",charges:0,chargeMax:0,chargeCost:1,cursed:false,description:"",notes:""});
  }
  return copy;
 }
@@ -143,7 +146,7 @@ export async function identifyItem(i){
  const r=secret(i);
  check(r?.name,"Missing GM record. Restore the original world journal.");
  const restored=r.hidden?{"system.charges":r.hidden.charges,"system.chargeMax":r.hidden.chargeMax,"system.chargeCost":r.hidden.chargeCost,"system.cursed":r.hidden.cursed}:{};
- await i.update({...restored,...(r.img?.startsWith(artRoot)?{img:r.img}:{}),name:r.name,"system.secretId":"","system.identifyClues":"","system.power":r.power,"system.notes":r.notes,"system.description":r.description});
+ await i.update({...restored,...(r.img?.startsWith(artRoot)?{img:r.img}:{}),name:r.name,"system.equipBonuses":r.equipBonuses||"","system.secretId":"","system.identifyClues":"","system.power":r.power,"system.notes":r.notes,"system.description":r.description});
  // Other copies in this world may still reference this record.
 }
 export async function configure(i,values){
@@ -304,6 +307,8 @@ export async function magicAction(i,action){
   return ChatMessage.create({whisper:[gm.id],content:"Activate "+esc(i.name),flags:{[ns]:{useMagic:{actor:i.actor.uuid,id:i.id,expected,...device}}}});
  }
  check(active(),"Use the active GM for item changes.");
+ if(action==="equip-wards")return editWards(i);
+ if(action==="equip-bonuses")return editBonuses(i);
  if(action==="setup")return setup(i);
  if(action==="hide"){
   const name=await foundry.applications.api.DialogV2.prompt({window:{title:"Hide identity"},content:'<label>Public name<input name="alias" maxlength="100" required value="Unidentified '+i.type+'"></label><p>Keep the GM records journal in this world. Passive bonuses still apply and may appear in rolls.</p>',rejectClose:false,ok:{label:"Conceal",callback:(_,btn)=>btn.form.elements.alias.value}});
@@ -351,7 +356,7 @@ export function registerMagicItems(options={}){
   for(const [k,v] of Object.entries(change))if(k.startsWith("system."))s[k.slice(7)]=v;
   if(!game.user.isGM&&concealed(i)&&"name" in change&&change.name!==i.name)return false;
   if(!game.user.isGM&&"name" in change&&change.name!==i.name&&(spellScroll(i)||spellScroll({type:i.type,system:i.system,name:change.name})))return false;
-  if(!game.user.isGM&&["cursed","relicId","mindId","secretId","scribeId","inscription","chargeMax","charges","chargeCost","power"].some(k=>k in s))return false;
+  if(!game.user.isGM&&["cursed","equipBonuses","relicId","mindId","secretId","scribeId","inscription","chargeMax","charges","chargeCost","power"].some(k=>k in s))return false;
   if(concealed(i)&&s.equipped===true&&!i.system.equipped&&!active())return false;
   const release=active()&&options.releaseBinding===true&&s.equipped===false&&s.cursed===true;
   if(bound(i)&&((s.equipped===false&&!release)||s.ground||s.bag||s.quantity===0))return false;

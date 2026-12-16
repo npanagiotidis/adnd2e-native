@@ -1,3 +1,5 @@
+import {wards} from "./gear-wards.mjs";
+import {modifiers} from "./equip-bonuses.mjs";
 import {restoreBindings} from "./magic-items.mjs";
 import {queue} from "./queue.mjs";
 import {immobile} from "./conditions.mjs";
@@ -36,9 +38,28 @@ export function equipmentEffects(a){
    if(n>rank){rank=n;item=i}
   }
   if(!item)return;
-  const data={name:item.name,img:item.img||"icons/svg/aura.svg",transfer:false,origin:item.uuid,system:{changes:changes(rank)}};
+  add(item,key,changes(rank));
+ }
+ function add(item,key,changes){
+  const data={name:item.name,img:item.img||"icons/svg/aura.svg",transfer:false,origin:item.uuid,system:{changes}};
   data.flags={[ns]:{kind:"gear-"+key,gearKey:key,gearSignature:JSON.stringify(data)}};
   result.push(data);
+ }
+ const dex=a.system._source?.abilities?.dexterity??s.abilities?.dexterity;
+ if(dex){
+  const base=dex.value+(dex.temporary??0);
+  best("dexterity",/^Gauntlets of Dexterity$/i,1,()=>[change("abilities.dexterity.temporary",base<=6?4:base<=13?2:1)]);
+ }
+ best("climbing",/^Gauntlets of Swimming and Climbing$/i,1,()=>[]);
+ const names=new Set();
+ for(const item of items){
+  if(item.system.secretId||item.system.ammo&&item.type==="equipment"||!["armor","weapon","equipment"].includes(item.type))continue;
+  if(wards(item).length)add(item,"wards-"+item.id,[]);
+  const mods=modifiers(item.system.equipBonuses);
+  const name=item.name.trim().toLowerCase();
+  if(!mods.length||names.has(name))continue;
+  names.add(name);
+  add(item,"extra-"+item.id,mods.map(m=>change(m.key,m.value)));
  }
  const ac=n=>change("combat.armorClass",-n),save=n=>change("training.save",n);
  best("ring",/^Ring of Protection(?: \+([12346]))?(?: \(5 ft radius\))?$/i,1,n=>[

@@ -1,3 +1,4 @@
+import {protectedBy} from "./gear-wards.mjs";
 import {potionActive} from "./potions.mjs";
 import {sightRange} from "./core.mjs";
 const ns="adnd2e-native";
@@ -9,10 +10,10 @@ export function waterProfile(v={}){
   aquatic:!!v.aquatic,free:!!v.free,breathing:!!v.breathing};
 }
 export function submerged(a){
- const data=flag(a,"hazard-water")?.getFlag(ns,"water");
- if(data)return potionActive(a,"Water Breathing")?{...data,breathing:true}:data;
- // Preserve underwater timers created before the water controls were introduced.
- return flag(a,"hazard-air")?.getFlag(ns,"exposure")?.label==="Underwater"?waterProfile({breathing:potionActive(a,"Water Breathing")}):null;
+ const data=flag(a,"hazard-water")?.getFlag(ns,"water")??
+  (flag(a,"hazard-air")?.getFlag(ns,"exposure")?.label==="Underwater"?waterProfile():null);
+ if(!data)return null;
+ return {...data,breathing:!!(data.breathing||potionActive(a,"Water Breathing")||protectedBy(a,"water")),free:!!(data.free||protectedBy(a,"free"))};
 }
 export function visibility(w,infra=0){
  if(w.murk)return 0;

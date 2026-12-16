@@ -1,3 +1,4 @@
+import {protectedBy} from "./gear-wards.mjs";
 import {wearEnabled} from "./durability.mjs";
 import {chooseStudy,prepareStudy,resolveStudy,selectCurse,resolveCurse} from "./magic-items.mjs";
 import {fireWard} from "./potions.mjs";
@@ -232,7 +233,7 @@ export async function actionLocal(a,cmd,arg,root,saving){
  }
  if(cmd==="disease"){
   requireThat(game.user.isGM,"GM only.");
-  if(has(a,"Paladin"))return say(a,"Disease immunity");
+  if(has(a,"Paladin")||protectedBy(a,"disease"))return say(a,"Disease immunity");
   return grant(a,a,"disease","Disease",[],0,"icons/svg/biohazard.svg");
  }
  if(cmd==="encounter"&&game.user.isGM)return a.update({"system.training.song":""});

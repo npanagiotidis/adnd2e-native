@@ -1,3 +1,4 @@
+import {protectedBy} from "./gear-wards.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native";
 const check=(v,m)=>{if(!v)throw Error(m)};
@@ -31,9 +32,10 @@ export function potionActive(a,kind){
  return !!a?.effects?.some(e=>e.active&&!e.duration?.expired&&flag(e)?.kind===kind);
 }
 export function fireWard(a,type,damage,formula){
- if(type!=="fire"||!potionActive(a,"Fire Resistance"))return {damage,bonus:0};
+ const ring=type==="fire"&&protectedBy(a,"flame");
+ if(type!=="fire"||!ring&&!potionActive(a,"Fire Resistance"))return {damage,bonus:0};
  const dice=Array.from(String(formula).matchAll(/(\d*)d\d+/gi),m=>Number(m[1]||1)).reduce((n,v)=>n+v,0);
- return {damage:Math.max(0,damage-2*dice),bonus:4};
+ return {damage:Math.max(ring?Math.min(damage,dice):0,damage-2*dice),bonus:4};
 }
 export function protectedAttack(a,b,natural,weapon,ammo,enchanted){
  if(!potionActive(b,"Invulnerability"))return false;

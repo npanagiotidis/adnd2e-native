@@ -88,7 +88,7 @@ export function chance(a,op,modifier,f,entry){
  check(Object.hasOwn(skill,op)||/^skill[034567]$/.test(op),"Invalid skill.");
  const i=skill[op]??Number(op.slice(5)),row=f.skills.find(s=>s.i===i);
  check(row?.goal&&f.spent<=f.budget&&f.skills.every(s=>!s.alloc||Number.isSafeInteger(s.points)&&s.points>=0&&s.points<=s.max),"Skill unavailable. Check class, armor and points.");
- const adjusted=Math.max(0,Math.min(f.ranger?99:95,row.goal+modifier));
+ const adjusted=Math.max(0,Math.min(row.cap??(f.ranger?99:95),row.goal+modifier));
  return {die:"1d100",target:entry?.magical&&op==="remove"?Math.floor(adjusted/2):adjusted};
 }
 export function attempt(a,entry,op,result,target){

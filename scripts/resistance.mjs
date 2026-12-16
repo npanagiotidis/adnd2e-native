@@ -1,3 +1,4 @@
+import {protectedBy} from "./gear-wards.mjs";
 import {innateMR,classLevel} from "./core.mjs";
 import {wisdom,intelligence,score} from "./abilities.mjs";
 import {immune} from "./conditions.mjs";
@@ -20,6 +21,9 @@ export function spellLevel(spell){
 }
 export function immunityReason(a,b,spell,custom){
  const t=b.system.training??{},name=key(spell.name),level=spellLevel(spell);
+ const matches=names=>names.includes(name)||!!spell.alias&&names.includes(key(spell.alias));
+ if(matches(["hold person","hold monster","slow"])&&protectedBy(b,"free"))return "Free Action";
+ if(matches(["esp","detect lie","know alignment"])&&protectedBy(b,"mind"))return "Mind Shielding";
  const names=String(t.spellImmunities??"").split(/[;\r\n]+/).map(key);
  if(names.includes(name)||spell.alias&&names.includes(key(spell.alias)))return "named spell immunity";
  if(level&&t.immuneThrough>=level)return "immune through spell level "+t.immuneThrough;

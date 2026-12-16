@@ -1,5 +1,6 @@
+import {types,protections} from "./gear-wards.mjs";
 import {offerItemSave} from "./item-saves.mjs";
-export const types={S:"Slashing",P:"Piercing",B:"Bludgeoning",fire:"Fire",cold:"Cold",lightning:"Lightning",acid:"Acid",poison:"Poison",magic:"Magic",sound:"Sound"};
+export {types};
 const rates={0:"Immune",25:"Quarter",50:"Half",100:"Normal",150:"Extra",200:"Double"};
 function rate(m,key){
  if(["B","P","S"].includes(key)&&m?.["immune"+key])return 0;
@@ -26,8 +27,10 @@ export function damageResult(b,amount,kind){
  const m=b?.type==="npc"&&!b.getFlag?.("adnd2e-native","partyVault")?b.system.monster:null;
  const keys=String(kind||"").split("/").filter(k=>Object.hasOwn(types,k));
  // Alternative weapon types use the most effective one, never cumulative multipliers.
- const key=keys.reduce((best,k)=>!best||rate(m,k)>rate(m,best)?k:best,"");
- const percent=rate(m,key);
+ const {rates:gear}=protections(b);
+ const effective=k=>Math.min(rate(m,k),gear[k]??Infinity);
+ const key=keys.reduce((best,k)=>!best||effective(k)>effective(best)?k:best,"");
+ const percent=effective(key);
  return {label:types[key]||"Untyped",percent,points:Math.floor(Math.max(0,amount)*percent/100)};
 }
 export async function deal(a,b,amount,kind,adjust,failedSave=false){

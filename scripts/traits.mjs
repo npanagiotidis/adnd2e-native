@@ -207,6 +207,27 @@ export function features(a){
    skills.push({i,detail,blocked,trap:i===2,privateRoll:privateSkill(i),name:skillNames[i],points,goal,alloc:!!budget,max:thief?30+15*(skillLevel-1):budget});
   });
  }
+ const equipped=key=>!t.transformed&&a.effects?.some(e=>e.active&&e.getFlag?.("adnd2e-native","gearKey")===key);
+ function grant(i,goal,detail,cap=95){
+  const row=skills.find(r=>r.i===i);
+  if(!row)skills.push({i,name:skillNames[i],detail,goal,cap,alloc:false,privateRoll:privateSkill(i)});
+  else if(!row.blocked&&row.goal<goal)Object.assign(row,{detail:row.detail+" / "+detail,goal,cap});
+ }
+ if(equipped("dexterity")){
+  if(thief){
+   for(const row of skills)if(row.i<=1&&!row.blocked){
+    row.goal=Math.min(95,row.goal+10);
+    row.detail+=" / Gauntlets +10";
+   }
+  }else{
+   grant(0,45,"Gauntlets of Dexterity");
+   grant(1,37,"Gauntlets of Dexterity");
+  }
+ }
+ if(equipped("climbing")){
+  grant(6,thief?99:95,"Gauntlets of Swimming and Climbing",thief?99:95);
+  note("Swimming movement 15 underwater / 18 surface. No water breathing.");
+ }
  return {fighter:className==="Fighter",psion,maxPSP,raceNotes,notes,checks,daily,turning,turn,turnRules,mayCommand,skills,budget,spent,ranger,thief,bard,druid:has("Druid"),kinds,
   armor:Object.keys(armorMods).filter(k=>k!=="Chain (Bard)"||bard).map(k=>({name:k,selected:armor===k})),
   enemy:kinds.map(k=>({name:k,selected:t.enemy===k})),creature:kinds.map(k=>({name:k,selected:t.creature===k}))};

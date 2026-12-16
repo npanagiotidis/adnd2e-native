@@ -42,7 +42,10 @@ export function monsterView(a){
  const xp=xpValue(t.hd,t.hdBonus,m.xpAdjustment);
  const rows=profiles(a).map(r=>({...r,types:types.map(k=>({k,selected:k===r.criticalKind})),sizes:sizes.map(k=>({k,selected:k===r.criticalSize})),poison:r.effect==="poisoned",draining:!!r.effect&&!conditions[r.effect]&&r.effect!=="disease",choices:Object.entries(effects).map(([k,[label]])=>({k,label,selected:r.effect===k}))}));
  const immunities=Object.entries(conditions).map(([k,[label]])=>({k,label,on:!!m.immunities?.[k]}));
- return {turnOptions:turnOptions(m),turnImmune:m.turnAs==="immune",routed:!!m.rout&&m.rout===globalThis.game?.combat?.id,shapes:["cone","line","circle"].map(k=>({k,selected:m.breathShape===k})),immunities,formula:hitDice(t.hd,t.hdBonus),xp,award:m.overrideXP?m.xp:xp,speed:naturalSpeed(a),rows,count:rows.reduce((n,r)=>n+r.count,0)};
+ const info=a.flags?.[ns];
+ const sourceLink=/^https:\/\/www\.completecompendium\.com\/appendix\/[a-z0-9_-]+\/$/i.test(m.reference)?m.reference:null;
+ const artNote={page:"Shared illustration from this source page",family:"Related creature artwork",default:"No matched portrait"}[info?.art];
+ return {sourceLink,artNote,review:info?.review?.join?.(", "),turnOptions:turnOptions(m),turnImmune:m.turnAs==="immune",routed:!!m.rout&&m.rout===globalThis.game?.combat?.id,shapes:["cone","line","circle"].map(k=>({k,selected:m.breathShape===k})),immunities,formula:hitDice(t.hd,t.hdBonus),xp,award:m.overrideXP?m.xp:xp,speed:naturalSpeed(a),rows,count:rows.reduce((n,r)=>n+r.count,0)};
 }
 export async function rollMonsterHP(a,silent=false){
  check(game.user.isGM&&isMonster(a),"GM only for NPCs.");

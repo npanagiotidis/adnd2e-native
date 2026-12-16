@@ -105,7 +105,7 @@ export async function recharge(r,user){
   const die=roll.total;
   check(Number.isInteger(die)&&die>=1&&die<=20,"Invalid save roll.");
   const ok=die===20||die!==1&&die+bonus>=target,dust=!ok&&q.mode==="dust";
-  const patch=ok?{"system.charges":r.start+r.n}:dust?{name:"Inert dust","system.mindId":"","system.charges":0,"system.chargeMax":0,"system.chargeCost":1,"system.power":"","system.equipped":false,"system.price":0,"system.notes":"","system.description":"","system.weight":0}:null;
+  const patch=ok?{"system.charges":r.start+r.n}:dust?{name:"Inert dust",...(item.system.equipBonuses?{"system.equipBonuses":""}:{}),"system.mindId":"","system.charges":0,"system.chargeMax":0,"system.chargeCost":1,"system.power":"","system.equipped":false,"system.price":0,"system.notes":"","system.description":"","system.weight":0}:null;
   const get=k=>k==="name"?item.name:item.system[k.slice(7)];
   const prior=Object.fromEntries(Object.keys(patch??{}).map(k=>[k,get(k)]));
   const matches=p=>a.items.get(item.id)===item&&Object.entries(p).every(([k,v])=>get(k)===v);

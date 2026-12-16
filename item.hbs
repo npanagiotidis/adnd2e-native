@@ -31,12 +31,14 @@
 {{else}}<button type="button" data-artifact="mind-talk">Consult item</button>{{/if}}
 {{/if}}
 {{#if artifact.visible}}
+{{#if artifact.bonuses}}<p><strong>While equipped</strong> &middot; {{artifact.bonuses}}</p>{{/if}}
 <h2>{{#if artifact.hidden}}Unidentified item{{else}}Magic properties{{/if}}</h2>
 {{#if artifact.gm}}
 {{#if artifact.hidden}}
 <p>GM only &middot; {{artifact.trueName}}</p>
 <div class="row"><button type="button" data-artifact="clue">Reveal one property</button><button type="button" data-artifact="identify">Fully identify</button></div>
 {{else}}
+<div class="row"><button type="button" data-artifact="equip-bonuses">Equip bonuses</button><button type="button" data-artifact="equip-wards">Protections</button></div>
 <div class="row"><button type="button" data-artifact="setup">Configure magic</button><button type="button" data-artifact="hide">Hide identity</button></div>
 {{/if}}
 {{#if artifact.curse}}<strong>{{#if artifact.bound}}Bound{{else}}Cursed on equip{{/if}}</strong>{{#if artifact.bound}}<button type="button" data-artifact="release">Release wearer</button>{{/if}}<button type="button" data-artifact="lift">Permanently lift binding</button>{{/if}}
