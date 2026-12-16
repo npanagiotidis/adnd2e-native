@@ -4,7 +4,7 @@ const esc=s=>foundry.utils.escapeHTML(String(s));
 const check=(v,m)=>{if(!v)throw Error(m)};
 export const enabled=()=>!!globalThis.game?.user?.isGM&&game.settings?.get?.(ns,setting)===true;
 const allowed=()=>enabled()&&game.users.activeGM?.id===game.user.id;
-const gear=i=>["armor","weapon","equipment"].includes(i.type)&&i.system.quantity>0;
+const gear=i=>!i.system?.relicId&&["armor","weapon","equipment"].includes(i.type)&&i.system.quantity>0;
 const whisper=(content,flags={})=>ChatMessage.create({whisper:[game.user.id],content,flags:{[ns]:flags}});
 // DMG table 29. Null denotes an inapplicable attack, never a roll.
 export const attacks={acid:"Acid",crush:"Crushing blow",disintegrate:"Disintegration",fall:"Fall",fire:"Magical fire",flame:"Normal fire",cold:"Cold",lightning:"Lightning bolt",electric:"Electricity"};

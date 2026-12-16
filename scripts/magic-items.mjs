@@ -333,17 +333,17 @@ export function registerMagicItems(options={}){
    await spend(item,msg.author,req.expected,req,approved);
   }catch(e){await ChatMessage.create({whisper:[userId,game.user.id],content:esc(e.message)})}
  });
- Hooks.on("preDeleteItem",i=>{if(bound(i)){ui.notifications.warn("Lift the curse first.");return false}});
+ Hooks.on("preDeleteItem",i=>{if(i.system?.relicId&&!game.user.isGM){ui.notifications.warn("Ask the GM before removing this item.");return false}if(bound(i)){ui.notifications.warn("Lift the curse first.");return false}});
  Hooks.on("preUpdateItem",(i,change,options={})=>{
   if(!eligible(i))return;
   const s={...change.system};
   for(const [k,v] of Object.entries(change))if(k.startsWith("system."))s[k.slice(7)]=v;
   if(!game.user.isGM&&concealed(i)&&"name" in change&&change.name!==i.name)return false;
   if(!game.user.isGM&&"name" in change&&change.name!==i.name&&(spellScroll(i)||spellScroll({type:i.type,system:i.system,name:change.name})))return false;
-  if(!game.user.isGM&&["cursed","secretId","scribeId","inscription","chargeMax","charges","chargeCost","power"].some(k=>k in s))return false;
+  if(!game.user.isGM&&["cursed","relicId","mindId","secretId","scribeId","inscription","chargeMax","charges","chargeCost","power"].some(k=>k in s))return false;
   if(concealed(i)&&s.equipped===true&&!i.system.equipped&&!active())return false;
   const release=active()&&options.releaseBinding===true&&s.equipped===false&&s.cursed===true;
   if(bound(i)&&((s.equipped===false&&!release)||s.ground||s.bag||s.quantity===0))return false;
-  if((i.system.chargeMax||i.system.cursed)&&s.quantity!=null&&s.quantity!==1)return false;
+  if((i.system.relicId||i.system.chargeMax||i.system.cursed)&&s.quantity!=null&&s.quantity!==1)return false;
  });
 }

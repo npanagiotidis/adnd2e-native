@@ -1,3 +1,5 @@
+import {relicView,relicAction} from "./relics.mjs";
+import {mindView,mindAction} from "./intelligent.mjs";
 import {wearView,broken,readyGear} from "./durability.mjs";
 import {curseOnEquip,requestEquip,magicAction,magicView,removable,concealed} from "./magic-items.mjs";
 import {elements,types,validElement,elementalDice,rollElements} from "./damage.mjs";
@@ -16,7 +18,7 @@ export class GearSheet extends api.HandlebarsApplicationMixin(sheets.ItemSheetV2
  static PARTS={item:{template:"systems/adnd2e-native/item.hbs"}};
  async _prepareContext(opts){
   const i=this.document;
-  return {...await super._prepareContext(opts),label:i.name,wear:wearView(i),artifact:magicView(i),masked:concealed(i)&&!game.user.isGM,editKind:game.user.isGM&&(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo),
+  return {...await super._prepareContext(opts),label:i.name,wear:wearView(i),relic:relicView(i),mind:mindView(i),artifact:magicView(i),masked:concealed(i)&&!game.user.isGM,editKind:game.user.isGM&&(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo),
    showElements:(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo)&&(game.user.isGM||elements.some(k=>i.system.elements?.[k])),
    elementRows:elements.map(key=>({key,label:types[key],value:i.system.elements?.[key]||""})).filter(row=>game.user.isGM||row.value),
    kinds:Object.entries({"":"Untyped","-":"Use ammunition",B:"Bludgeoning",P:"Piercing",S:"Slashing","P/S":"Piercing / Slashing","P/B":"Piercing / Bludgeoning","B/S":"Bludgeoning / Slashing"}).map(([key,label])=>({key,label,selected:i.system.kind===key})),storage:i.type==="equipment"&&!i.system.ammo,profs:weaponNames.map(name=>({name,selected:name===i.system.proficiency})),effectiveSpeed:effectiveSpeed(i),s:i.system,ammo:i.type==="equipment"&&!!i.system.ammo,weapon:i.type==="weapon",armor:i.type==="armor",
@@ -28,7 +30,7 @@ export class GearSheet extends api.HandlebarsApplicationMixin(sheets.ItemSheetV2
    const action=e.target.closest("[data-artifact]")?.dataset.artifact;
    if(!action||!this.isEditable||this.usingMagic)return;
    this.usingMagic=true;
-   try{await magicAction(this.document,action)}
+   try{if(action.startsWith("relic-"))await relicAction(this.document,action);else if(action.startsWith("mind-"))await mindAction(this.document,action);else await magicAction(this.document,action)}
    catch(err){ui.notifications.warn(err.message)}
    finally{this.usingMagic=false}
   };

@@ -25,7 +25,7 @@ export const powers={
 function recipe(i){
  if(i?.type!=="equipment")return;
  const s=i.system;
- if(s.secretId||s.ground||s.bag||s.cursed||s.capacity||s.quantity!==1||!Number.isInteger(s.charges)||!Number.isInteger(s.chargeMax)||s.charges<0||s.charges>=s.chargeMax)return;
+ if((s.relicId&&mode()==="dust")||s.secretId||s.ground||s.bag||s.cursed||s.capacity||s.quantity!==1||!Number.isInteger(s.charges)||!Number.isInteger(s.chargeMax)||s.charges<0||s.charges>=s.chargeMax)return;
  return Object.keys(powers).find(k=>k.toLowerCase()===i.name.trim().toLowerCase());
 }
 export function rechargeRows(a,rows){
@@ -105,7 +105,7 @@ export async function recharge(r,user){
   const die=roll.total;
   check(Number.isInteger(die)&&die>=1&&die<=20,"Invalid save roll.");
   const ok=die===20||die!==1&&die+bonus>=target,dust=!ok&&q.mode==="dust";
-  const patch=ok?{"system.charges":r.start+r.n}:dust?{name:"Inert dust","system.charges":0,"system.chargeMax":0,"system.chargeCost":1,"system.power":"","system.equipped":false,"system.price":0,"system.notes":"","system.description":"","system.weight":0}:null;
+  const patch=ok?{"system.charges":r.start+r.n}:dust?{name:"Inert dust","system.mindId":"","system.charges":0,"system.chargeMax":0,"system.chargeCost":1,"system.power":"","system.equipped":false,"system.price":0,"system.notes":"","system.description":"","system.weight":0}:null;
   const get=k=>k==="name"?item.name:item.system[k.slice(7)];
   const prior=Object.fromEntries(Object.keys(patch??{}).map(k=>[k,get(k)]));
   const matches=p=>a.items.get(item.id)===item&&Object.entries(p).every(([k,v])=>get(k)===v);

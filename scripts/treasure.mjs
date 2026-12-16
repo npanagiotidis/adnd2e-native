@@ -189,14 +189,66 @@ async function chooseMagic(key,options){
  if(!f)throw Error("Treasure generation cancelled.");
  return options[Number(f.get("choice"))];
 }
+const generatorFields='<label>Category<select name="group"><option value="0">Random / Table 88</option>'+
+ groups.map(([max,id,label])=>'<option value="'+max+'">'+id+' / '+label+'</option>').join("")+'</select></label>'+
+ '<label>Number of rolls<input type="number" name="count" min="1" max="20" value="1" required></label>'+
+ '<label>Extra binding curse (%)<input type="number" name="curse" min="0" max="100" step="1" value="0" required></label>'+
+ '<small>Applies to single pieces of wearable gear, rings, rods, staves and wands. Existing curses remain.</small>'+
+ '<label>Rod, staff and wand charges<select name="charges"><option value="table">Table default</option>'+
+ '<option value="random">Random from 1 to maximum</option><option value="half">Half (round up)</option>'+
+ '<option value="full">Full</option></select></label><small>Review privately before storing unidentified items.</small>';
+
+export async function rollMagicItem({group,curse,charges},roll=die,choose=chooseMagic){
+ gm();
+ check(group===0||groups.some(([max])=>max===group),"Select a valid category.");
+ check(Number.isInteger(curse)&&curse>=0&&curse<=100,"Choose a curse chance from 0 to 100.");
+ check(["table","random","half","full"].includes(charges),"Select starting charges.");
+ const n=group||await roll("1d100");
+ const [,id]=groups.find(([max])=>n<=max);
+ const result=await enchanted(n,roll,choose);
+ const s=result.item.system;
+ if(id>=92&&id<=94&&s.chargeMax>1){
+  if(charges==="random")s.charges=await roll("1d"+s.chargeMax);
+  if(charges==="half")s.charges=Math.ceil(s.chargeMax/2);
+  if(charges==="full")s.charges=s.chargeMax;
+ }
+ const canBind=[91,92,93,94,96,97,98,99,105,108].includes(id)&&s.quantity===1&&!s.ammo&&!s.capacity;
+ if(curse&&canBind&&!s.cursed){
+  result.curseRoll=await roll("1d100");
+  s.cursed=result.curseRoll<=curse;
+ }
+ return result;
+}
 async function rollMagic(){
  gm();
- const f=await prompt("Magic items",'<label>Category<select name="group"><option value="0">Random / Table 88</option>'+groups.map(([max,id,label])=>'<option value="'+max+'">'+id+' / '+label+'</option>').join("")+'</select></label><label>Number of rolls<input type="number" name="count" min="1" max="20" value="1" required></label><small>Items enter the chest unidentified. The GM resolves special powers.</small>',"Roll privately");
+ const f=await prompt("Magic Item Generator",generatorFields,"Roll privately");
  if(!f)return;
- const count=Number(f.get("count")),n=Number(f.get("group")),items=[];
+ const count=Number(f.get("count")),options={group:Number(f.get("group")),curse:Number(f.get("curse")),charges:f.get("charges")};
  check(Number.isInteger(count)&&count>=1&&count<=20,"Choose 1-20 rolls.");
- for(let i=0;i<count;i++)items.push(await enchanted(n||await die("1d100"),die,chooseMagic));
- return preview({coins:Object.fromEntries(keys.map(k=>[k,0])),items},null);
+ const coins=Object.fromEntries(keys.map(k=>[k,0]));
+ let items=[];
+ for(let i=0;i<count;i++)items.push(await rollMagicItem(options));
+ // Keep all rolls in memory until the GM confirms the final preview.
+ while(items.length){
+  gm();
+  const review=await prompt("GM / Review magic items",items.map((entry,j)=>{
+   const detail=describeLoot({coins,items:[entry]},true);
+   const roll=entry.curseRoll==null?"":" / Curse d100 "+entry.curseRoll+" vs "+options.curse+"%";
+   return '<label>'+esc(detail+roll)+'<select name="row'+j+'"><option value="keep">Keep</option>'+
+    '<option value="roll">Reroll</option><option value="omit">Remove</option></select></label>';
+  }).join("")+"<small>Rerolls return here for review. Removing every item cancels generation.</small>","Apply and continue");
+  if(!review)return;
+  const next=[];
+  let rerolled=false;
+  for(const [j,entry] of items.entries()){
+   const action=review.get("row"+j);
+   if(action==="keep")next.push(entry);
+   else if(action==="roll"){next.push(await rollMagicItem(options));rerolled=true}
+   else check(action==="omit","Invalid selection.");
+  }
+  items=next;
+  if(!rerolled&&items.length)return preview({coins,items},null);
+ }
 }
 async function preview(loot,a){
 
@@ -221,7 +273,7 @@ async function takeLoot(){
  return {text,reveal:f.has("reveal")};
 }
 export const treasureHTML=`<div class="loot-line"><strong>Treasure</strong>
- <button type="button" data-treasure="magic">Magic items</button>
+ <button type="button" data-treasure="magic">Magic Item Generator</button>
  <button type="button" data-treasure="roll">Generate hoard</button>
  <button type="button" data-treasure="npc">Roll selected NPC type</button>
  <button type="button" data-treasure="take">Collect carried loot</button></div>

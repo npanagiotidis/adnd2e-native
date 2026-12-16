@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import {registerRelics,relicView,relicAction} from "../scripts/relics.mjs";
+import {destroyOne} from "../scripts/item-saves.mjs";
+const gm={id:"g",isGM:true},p={id:"owner"},other={id:"other"},users=[gm,p,other];
+users.activeGM=gm;
+const msgs=[],flags={magicVault:true},dice=[];
+const a={name:"Hero",testUserPermission:u=>u===p};
+const i={actor:a,id:"x",name:"Gem",type:"equipment",system:{quantity:1,relicId:""},update:d=>i.system.relicId=d["system.relicId"],delete:()=>a.items.pop()};
+a.items=[i];a.items.get=id=>a.items.find(x=>x.id===id);
+let enabled=false,form;
+globalThis.game={user:gm,users,settings:{register:(ns,k,o)=>assert.equal(o.default,false),get:()=>enabled},
+ journal:[{ownership:{default:0},getFlag:(ns,k)=>flags[k],setFlag:(ns,k,v)=>flags[k]=v}]};
+globalThis.ChatMessage={create:m=>msgs.push(m)};
+globalThis.Roll=class{
+ constructor(s){this.s=s}
+ async evaluate(){const [formula,n]=dice.shift();assert.equal(this.s,formula);this.total=n;return this}
+ async toMessage(m,opts){assert.equal(opts.rollMode,"selfroll");assert.deepEqual(m.whisper,["g"]);msgs.push(m)}
+};
+globalThis.foundry={utils:{escapeHTML:s=>s.replaceAll("<","&lt;"),randomID:()=>"abc"},applications:{api:{DialogV2:{prompt:d=>form?d.ok.callback(null,{form:{elements:form}}):null}}}};
+registerRelics();
+assert.equal(relicView(i),null);
+enabled=true;
+const act=k=>relicAction(i,"relic-"+k);
+form={kind:{value:"Relic"},powers:{value:"<Light>\nFlight"},chance:{valueAsNumber:101},side:{value:"Curse\nAging"},condition:{value:"Eclipse"}};
+await assert.rejects(act("edit"));
+form.chance.valueAsNumber=30;
+await act("edit");
+assert.equal(i.system.relicId,"abc");
+assert.equal(JSON.stringify(i.system).includes("Eclipse"),false);
+game.user=p;
+assert.equal(relicView(i),null);
+await assert.rejects(act("invoke"));
+await assert.rejects(act("destroy"));
+game.user=gm;
+form={power:{value:"0"}};
+dice.push(["1d100",30],["1d2",2],["1d100",31]);
+await act("invoke");
+assert.match(msgs[0].flavor,/Aging/);
+assert.deepEqual(msgs[1].whisper,["g","owner"]);
+assert.match(msgs[1].content,/&lt;Light/);
+assert.doesNotMatch(msgs[1].content,/Flight|Curse|Aging|Eclipse/);
+await act("invoke");
+assert.match(msgs[2].flavor,/No side effect/);
+assert.equal(dice.length,0);
+i.system.ground=true;
+await assert.rejects(act("invoke"));
+i.system.ground=false;
+const before=JSON.stringify([i.name,i.type,1,null,null,null,false,null,null,null,null]);
+await assert.rejects(destroyOne(a,{id:"x",before,failed:true}),/Only failed/);
+form=null;
+await act("destroy");
+form={met:{checked:false},confirmName:{value:"Gem"}};
+await assert.rejects(act("destroy"));
+form.met.checked=true;
+form.confirmName.value="wrong";
+await assert.rejects(act("destroy"));
+assert.equal(a.items.length,1);
+form.confirmName.value="Gem";
+await act("destroy");
+assert.equal(a.items.length,0);

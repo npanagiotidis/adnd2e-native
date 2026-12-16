@@ -2,6 +2,34 @@
 <header><input aria-label="Name" data-key="name" value="{{label}}" {{#if artifact.hidden}}readonly{{/if}}></header>
 <main><section>
 {{#if wear}}<label>Durability {{#if artifact.gm}}<input type="number" min="0" max="10" step="1" data-key="durability" value="{{wear.value}}">{{else}}{{wear.value}}{{/if}} / 10 {{#if wear.broken}}&middot; Broken{{/if}}</label>{{/if}}
+{{#if relic}}
+<h2>Artifacts &amp; Relics</h2>
+{{#if relic.record}}
+<strong>{{relic.record.kind}} &middot; GM only</strong>
+<p style="white-space:pre-line">{{relic.record.powers}}</p>
+<p style="white-space:pre-line">Side effects ({{relic.record.chance}}%) &middot; {{relic.record.side}}</p>
+<p>Destruction &middot; {{relic.record.condition}}</p>
+<div class="row">{{#if relic.carried}}<button type="button" data-artifact="relic-invoke">Invoke power</button>{{/if}}
+<button type="button" data-artifact="relic-destroy">Check destruction condition</button></div>
+{{else}}{{#if relic.linked}}<p>Missing profile in this world.</p>{{/if}}{{/if}}
+<div class="row"><button type="button" data-artifact="relic-edit">Configure artifact or relic</button>
+{{#if relic.linked}}<button type="button" data-artifact="relic-clear">Remove profile</button>{{/if}}</div>
+{{/if}}
+{{#if mind}}
+<h2>Intelligent item</h2>
+{{#if mind.gm}}
+{{#if mind.record}}<p>INT {{mind.record.intel}} &middot; Ego {{mind.record.ego}} &middot; {{mind.record.alignment}} &middot; {{mind.record.voice}}</p>
+<p>{{mind.record.purpose}}</p><p style="white-space:pre-line">{{mind.record.powers}}</p>
+{{else}}{{#if mind.linked}}<p>GM profile missing in this world.</p>{{/if}}{{/if}}
+<div class="row"><button type="button" data-artifact="mind-edit">Configure mind</button>
+{{#if mind.linked}}<button type="button" data-artifact="mind-clear">Remove mind</button>{{/if}}</div>
+{{#if mind.record}}{{#if mind.held}}
+<div class="row"><button type="button" data-artifact="mind-check">Personality conflict</button>
+<button type="button" data-artifact="mind-talk">Speak to owners</button>
+{{#if mind.record.powers}}<button type="button" data-artifact="mind-power">Invoke power</button>{{/if}}</div>
+{{/if}}{{/if}}
+{{else}}<button type="button" data-artifact="mind-talk">Consult item</button>{{/if}}
+{{/if}}
 {{#if artifact.visible}}
 <h2>{{#if artifact.hidden}}Unidentified item{{else}}Magic properties{{/if}}</h2>
 {{#if artifact.gm}}

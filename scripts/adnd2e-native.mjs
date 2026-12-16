@@ -1,3 +1,5 @@
+import {registerRelics} from "./relics.mjs";
+import {registerIntelligent} from "./intelligent.mjs";
 import {registerRecharge} from "./recharge.mjs";
 import {registerCreation} from "./creation.mjs";
 import {registerResearch} from "./research.mjs";
@@ -171,7 +173,7 @@ class AdndNpcData extends AdndCharacterData {
 class AdndItemData extends foundry.abstract.TypeDataModel {
   static defineSchema() {
     return {
-      durability:integer(10,{min:0,max:10}),secretId:text(),scribeId:text(),inscription:text(),identifyClues:text(),power:text(),cursed:new fields.BooleanField({initial:false}),
+      durability:integer(10,{min:0,max:10}),relicId:text(),mindId:text(),secretId:text(),scribeId:text(),inscription:text(),identifyClues:text(),power:text(),cursed:new fields.BooleanField({initial:false}),
       charges:integer(0,{min:0,max:9999}),chargeMax:integer(0,{min:0,max:9999}),chargeCost:integer(1,{min:1,max:9999}),
       elements:new fields.SchemaField(Object.fromEntries(elements.map(k=>[k,text()]))),
       elementsActive:new fields.BooleanField({initial:true}),
@@ -282,6 +284,8 @@ Hooks.once("init", () => {
   registerResearch(blocked);
   registerCreation(blocked);
   registerRecharge(blocked,saveBonus);
+  registerIntelligent();
+  registerRelics();
   registerShop();
   registerBattlefield(opportunityAttack);
   registerMounts();
