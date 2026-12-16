@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {library,makeEntry,searchLibrary,grantMagic,createPack,bindMagicDrop} from "../scripts/magic-library.mjs";
+import {library,makeEntry,searchLibrary,grantMagic,createPack,organizePack,bindMagicDrop} from "../scripts/magic-library.mjs";
 import {identifyItem} from "../scripts/magic-items.mjs";
 const gm={id:"g",isGM:true},flags={magicVault:true},packs=new Map();
 const actor=type=>({type,isOwner:true,getFlag:()=>true,items:[],async createEmbeddedDocuments(t,[data]){
@@ -12,11 +12,24 @@ globalThis.game={user:gm,users:{activeGM:gm},actors:{contents:[chest]},packs,jou
 let serial=0;
 globalThis.foundry={utils:{randomID:()=>String(++serial)},documents:{collections:{CompendiumCollection:{createCompendium:async meta=>{
  assert.equal(meta.type,"Item");assert.equal(meta.ownership.PLAYER,"NONE");
- const pack={collection:"world."+meta.name};
+ const pack={documentName:"Item",folders:{contents:folders},getDocuments:async()=>docs,collection:"world."+meta.name};
  packs.set(pack.collection,pack);return pack;
 }}}}};
-globalThis.CONFIG={Item:{documentClass:{createDocuments:async(data,opts)=>{
- assert.ok(packs.has(opts.pack));assert.ok(data.every(i=>!i.system.secretId));return data;
+const docs=[],folders=[];
+globalThis.CONFIG={Folder:{documentClass:{createDocuments:async(data,opts)=>{
+ assert.ok(packs.has(opts.pack));
+ const made=data.map(d=>({...d,id:"folder-"+(++serial)}));
+ folders.push(...made);return made;
+}}},Item:{documentClass:{createDocuments:async(data,opts)=>{
+ assert.ok(packs.has(opts.pack));assert.ok(data.every(i=>!i.system.secretId));
+ docs.push(...data.map((d,n)=>({...d,id:String(n)})));return docs;
+},updateDocuments:async(updates,opts)=>{
+ assert.ok(packs.has(opts.pack));
+ for(const u of updates){
+  assert.deepEqual(Object.keys(u),["_id","folder"]);
+  docs[Number(u._id)].folder=u.folder;
+ }
+ return updates;
 }}}};
 globalThis.Roll=class{async evaluate(){return {total:1}}};
 assert.equal(library.length,466);
@@ -56,6 +69,26 @@ assert.equal(hero.items.length,2);
 assert.equal(hero.items[1].name,"Wand of Fire");
 assert.equal(await createPack(),466);
 await assert.rejects(createPack(),/already exists/);
+const pack=packs.get("world.adnd2e-magic-items");
+assert.equal(folders.length,18);
+const validate=()=>docs.slice(0,466).forEach((d,n)=>assert.equal(folders.find(f=>f.id===d.folder)?.name,library[n].label,d.name));
+validate();
+const snapshot=JSON.stringify(docs.map(d=>d.system));
+for(const d of docs)d.folder=null;
+folders.splice(1);
+docs.push({id:"466",system:{notes:"Custom item"}},{id:"467",folder:"custom",system:docs[0].system});
+pack.locked=true;
+await assert.rejects(organizePack(),/Unlock/);
+pack.locked=false;
+assert.equal(await organizePack(),466);
+validate();
+assert.equal(folders.length,18);
+assert.equal(docs[466].folder,undefined);
+assert.equal(docs[467].folder,"custom");
+assert.equal(JSON.stringify(docs.slice(0,466).map(d=>d.system)),snapshot);
+assert.equal(await organizePack(),0);
+assert.equal(folders.length,18);
 game.user={id:"player"};
+await assert.rejects(organizePack(),/GM/);
 await assert.rejects(grantMagic(hero,{key,hidden:false}),/GM/);
 await assert.rejects(createPack(),/GM/);

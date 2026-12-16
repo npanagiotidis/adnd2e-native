@@ -78,6 +78,53 @@ export function bindMagicDrop(root,actor,panel){
  },true);
 }
 
+const packId="world.adnd2e-magic-items";
+const magicPack=()=>game.packs.get(packId);
+async function categoryFolders(pack,fresh=false){
+ gm();
+ if(pack.locked)throw Error("Unlock the Magic Items pack before organizing it.");
+ const Folder=CONFIG.Folder.documentClass;
+ const existing=fresh?[]:pack.folders?.contents??(pack.folders?[...pack.folders]:await Folder.getDocuments({},{pack:pack.collection}));
+ const ids=new Map();
+ for(const f of existing)if(!f.folder&&f.type==="Item")ids.set(f.name,f.id);
+ const missing=groups.filter(([,id,label])=>!ids.has(label)).map(([,id,name])=>({name,type:"Item",sorting:"a"}));
+ if(missing.length){
+  gm();
+  const created=await Folder.createDocuments(missing,{pack:pack.collection,renderSheet:false});
+  for(const f of created)ids.set(f.name,f.id);
+ }
+ if(groups.some(([,id,label])=>!ids.get(label)))throw Error("Some category folders could not be created.");
+ return ids;
+}
+// The original generator writes the DMG table number into the private pack's item notes.
+function originalCategory(item){
+ const notes=item.system.notes??"";
+ const match=/^DMG (\d+)[a-z]? \/ /.exec(notes)??/^DMG (10[679]|110)\. GM resolves conditional powers\./.exec(notes);
+ if(!match)return;
+ const table=Number(match[1]);
+ const id=table===106||table===107?105:table===109||table===110?108:table;
+ const label=groups.find(g=>g[1]===id)?.[2];
+ if(!label||!(id===105||id===108||notes.includes(" / "+label+". GM resolves powers.")))return;
+ return label;
+}
+export async function organizePack(){
+ gm();
+ const pack=magicPack();
+ if(!pack||pack.documentName!=="Item")throw Error("Magic Items pack unavailable.");
+ const folders=await categoryFolders(pack);
+ const updates=[];
+ for(const item of await pack.getDocuments()){
+  if(item.folder||item._source?.folder)continue;
+  const folder=folders.get(originalCategory(item));
+  if(folder)updates.push({_id:item.id,folder});
+ }
+ gm();
+ if(!updates.length)return 0;
+ const changed=await CONFIG.Item.documentClass.updateDocuments(updates,{pack:pack.collection});
+ if(changed.length!==updates.length)throw Error("Some items were not moved. Review the pack and retry.");
+ return changed.length;
+}
+
 // A world pack stores fixed identified copies. The browser rolls fresh copies on demand.
 export async function createPack(){
  gm();
@@ -88,6 +135,9 @@ export async function createPack(){
  gm();
  const collection=foundry.documents.collections.CompendiumCollection;
  const pack=await collection.createCompendium({name,label,type:"Item",ownership:{PLAYER:"NONE",TRUSTED:"NONE",ASSISTANT:"OWNER",GAMEMASTER:"OWNER"}});
+ const folders=await categoryFolders(pack,true);
+ data.forEach((item,n)=>item.folder=folders.get(library[n].label));
+ gm();
  const created=await CONFIG.Item.documentClass.createDocuments(data,{pack:pack.collection,renderSheet:false});
  if(created.length!==data.length)throw Error("Incomplete pack. Review Magic Items before retrying.");
  return created.length;
@@ -133,15 +183,22 @@ export function bindLibrary(panel,content){
      const row=event.target.closest("button")?.closest("[data-entry]");
      if(row)deliver(null,payload(row.dataset.entry),panel);
     };
+    const packLabel=()=>get("[data-pack]").textContent=magicPack()?"Organize folders":"Create Foundry pack";
+    packLabel();
     get("[data-pack]").onclick=async event=>{
      const btn=event.currentTarget;
      btn.disabled=true;
      try{
+      if(magicPack()){
+       const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Organize Magic Items"},rejectClose:false,content:"<p>Create missing category folders and move recognized, unfiled items into them? Existing folders, charges and item properties stay unchanged.</p>"});
+       if(ok)ui.notifications.info("Organized "+await queue(organizePack)+" magic items.");
+       return;
+      }
       const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Create world compendium"},rejectClose:false,
-       content:"<p>Create "+library.length+" identified items in a new GM pack? Variants and charges roll once. Use the browser for unidentified loot.</p>"});
+       content:"<p>Create "+library.length+" identified items in "+groups.length+" category folders in a new GM pack? Variants and charges roll once. Use the browser for unidentified loot.</p>"});
       if(ok)ui.notifications.info("Created "+await createPack()+" magic items.");
      }catch(e){ui.notifications.warn(e.message)}
-     finally{btn.disabled=false}
+     finally{btn.disabled=false;packLabel()}
     };
     render();
    }
