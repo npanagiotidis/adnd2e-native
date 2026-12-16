@@ -74,12 +74,12 @@ const basesA=["Flight arrow","Flight arrow","Hand or throwing axe","Hand or thro
 const basesB=["Knife","Javelin","Javelin","Knife","Knife","Footman's mace","Footman's mace","Net","Net","Quarterstaff","Quarterstaff","Scimitar","Sling","Sling","Spear","Trident","Trident","Trident","Trident"];
 const signed=n=>n>0?"+"+n:String(n);
 export const adjustment=(d,standard)=>d<=2?-1:standard?(d<=10?1:d<=14?2:d<=17?3:d<=19?4:5):(d<=14?1:d<=19?2:3);
-async function gear(id,row,roll,choose){
+async function gear(id,row,roll,choose,fixed){
  const armor=id===105;
  let charges=0;
  let [base,dice]=row.name.split(":"),name,bonus=0,cursed=false;
  if(base==="Special"){
-  const special=await draw(armor?107:110,roll,choose);
+  const special=fixed??await draw(armor?107:110,roll,choose);
   name=special.name;cursed=special.cursed;
   const index=rows[special.key].findIndex(x=>x.replace(/^!/,"")===name);
   if(armor){
@@ -118,7 +118,10 @@ export async function enchanted(n,roll,choose=async(k,options)=>options[0]){
  if(!Number.isInteger(n)||n<1||n>100)throw Error("Choose a magic category.");
  const [,id,label]=groups.find(([max])=>n<=max);
  const row=await draw(id,roll,choose);
- if(id===105||id===108)return gear(id,row,roll,choose);
+ return buildMagic(id,label,row,roll,choose);
+}
+export async function buildMagic(id,label,row,roll,choose,special){
+ if(id===105||id===108)return gear(id,row,roll,choose,special);
  let {name,cursed}=row;
  let charges=0,max=0;
  if(id===89){

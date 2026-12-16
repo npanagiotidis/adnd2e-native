@@ -1,7 +1,7 @@
 import {queue} from "./queue.mjs";
 import {groups,enchanted} from "./magic-tables.mjs";
 import {chest,vault,moveItem,transferable} from "./loot.mjs";
-import {recordMagic,concealed} from "./magic-items.mjs";
+import {generatedCopy,concealed} from "./magic-items.mjs";
 
 const ns="adnd2e-native",keys=["cp","sp","gp","ep","pp"];
 const esc=s=>foundry.utils.escapeHTML(String(s));
@@ -112,15 +112,7 @@ export const describeLoot=(loot,privateView=false)=>{
 export async function deposit(loot,a=null){
  validate(a);
  const b=await chest(),data=[];
- for(const {item,alias} of loot.items){
-  const copy=structuredClone(item);
-  if(alias){
-   const id=await recordMagic(copy,true);
-   copy.name=alias;
-   Object.assign(copy.system,{secretId:id,power:"",charges:0,chargeMax:0,chargeCost:1,cursed:false,description:"",notes:""});
-  }
-  data.push(copy);
- }
+ for(const entry of loot.items)data.push(await generatedCopy(entry));
  const created=data.length?await b.createEmbeddedDocuments("Item",data):[];
  try{
   check(created.length===data.length,"Treasure creation cancelled.");
@@ -273,6 +265,7 @@ async function takeLoot(){
  return {text,reveal:f.has("reveal")};
 }
 export const treasureHTML=`<div class="loot-line"><strong>Treasure</strong>
+ <button type="button" data-magic-library>Magic Compendium</button>
  <button type="button" data-treasure="magic">Magic Item Generator</button>
  <button type="button" data-treasure="roll">Generate hoard</button>
  <button type="button" data-treasure="npc">Roll selected NPC type</button>

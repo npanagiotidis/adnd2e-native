@@ -127,6 +127,15 @@ export async function recordMagic(i,generated=false){
  check(j.getFlag(ns,"entry"+id)?.name===i.name,"Could not save this item.");
  return id;
 }
+export async function generatedCopy({item,alias}){
+ const copy=structuredClone(item);
+ if(alias){
+  const id=await recordMagic(copy,true);
+  copy.name=alias;
+  Object.assign(copy.system,{secretId:id,power:"",charges:0,chargeMax:0,chargeCost:1,cursed:false,description:"",notes:""});
+ }
+ return copy;
+}
 export async function identifyItem(i){
  check(active()&&eligible(i)&&concealed(i),"Active GM only. Choose an unidentified item.");
  const r=secret(i);

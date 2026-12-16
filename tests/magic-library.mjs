@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import {library,makeEntry,searchLibrary,grantMagic,createPack,bindMagicDrop} from "../scripts/magic-library.mjs";
+import {identifyItem} from "../scripts/magic-items.mjs";
+const gm={id:"g",isGM:true},flags={magicVault:true},packs=new Map();
+const actor=type=>({type,isOwner:true,getFlag:()=>true,items:[],async createEmbeddedDocuments(t,[data]){
+ assert.equal(t,"Item");
+ const i={...data,async update(p){for(const [k,v] of Object.entries(p))if(k==="name")this.name=v;else this.system[k.slice(7)]=v}};
+ this.items.push(i);return [i];
+}});
+const hero=actor("character"),chest=actor("npc");
+globalThis.game={user:gm,users:{activeGM:gm},actors:{contents:[chest]},packs,journal:[{ownership:{default:0},getFlag:(ns,k)=>flags[k],setFlag:(ns,k,v)=>flags[k]=v}]};
+let serial=0;
+globalThis.foundry={utils:{randomID:()=>String(++serial)},documents:{collections:{CompendiumCollection:{createCompendium:async meta=>{
+ assert.equal(meta.type,"Item");assert.equal(meta.ownership.PLAYER,"NONE");
+ const pack={collection:"world."+meta.name};
+ packs.set(pack.collection,pack);return pack;
+}}}}};
+globalThis.CONFIG={Item:{documentClass:{createDocuments:async(data,opts)=>{
+ assert.ok(packs.has(opts.pack));assert.ok(data.every(i=>!i.system.secretId));return data;
+}}}};
+globalThis.Roll=class{async evaluate(){return {total:1}}};
+assert.equal(library.length,466);
+assert.equal(new Set(library.map(e=>e.key)).size,library.length);
+assert.equal(new Set(library.map(e=>e.id)).size,18);
+assert.equal(searchLibrary("Fire WAND","94")[0].title,"Wand of Fire");
+assert.equal(searchLibrary("wand","89").length,0);
+for(const e of library){
+ for(const high of [false,true]){
+  const {item,alias}=await makeEntry(e.key,async f=>{
+   const [n,d]=f.split("d").map(Number);
+   assert.ok(n>0&&d>0,f);
+   return high?n*d:n;
+  });
+  assert.ok(alias&&item.name&&item.system.quantity>0,e.key);
+  assert.doesNotMatch(item.name,/undefined|DM choice|^Special$/);
+  if(e.special)assert.equal(item.name,e.title);
+ }
+}
+const key=searchLibrary("wand fire")[0].key;
+const wand=await grantMagic(hero,{key,hidden:true});
+assert.equal(wand.name,"Unidentified wand");assert.equal(wand.system.charges,0);
+assert.doesNotMatch(JSON.stringify(wand),/Wand of Fire/);
+await identifyItem(wand);
+assert.equal(wand.name,"Wand of Fire");assert.equal(wand.system.charges,81);
+const ring=await grantMagic(null,{key:searchLibrary("Clumsiness","91")[0].key,hidden:true});
+assert.equal(chest.items[0],ring);assert.equal(ring.system.cursed,false);
+await identifyItem(ring);assert.equal(ring.system.cursed,true);
+await assert.rejects(grantMagic(hero,{key:"bad",hidden:true}));
+const handlers={},root={addEventListener:(k,fn)=>handlers[k]=fn};
+globalThis.ui={notifications:{info(){},warn:assert.fail}};
+bindMagicDrop(root,hero);
+handlers.drop({dataTransfer:{types:["text/plain"]}});
+handlers.drop({preventDefault(){},stopImmediatePropagation(){},dataTransfer:{types:["application/x-adnd2e-magic"],getData:()=>JSON.stringify({key,hidden:false})}});
+await new Promise(r=>setImmediate(r));
+assert.equal(hero.items.length,2);
+assert.equal(hero.items[1].name,"Wand of Fire");
+assert.equal(await createPack(),466);
+await assert.rejects(createPack(),/already exists/);
+game.user={id:"player"};
+await assert.rejects(grantMagic(hero,{key,hidden:false}),/GM/);
+await assert.rejects(createPack(),/GM/);

@@ -1,3 +1,4 @@
+import {bindLibrary} from "./magic-library.mjs";
 import {treasureHTML,bindTreasure} from "./treasure.mjs";
 import {domainHTML,bindDomains} from "./domains.mjs";
 import {registerSearch} from "./searches.mjs";
@@ -124,6 +125,7 @@ export function registerParty(api={}){
    bindRecovery(this,content);
    bindLoot(this,content,dayRations,supplies);
    bindTreasure(this,content);
+   bindLibrary(this,content);
    bindDomains(this,content);
    bindEncounters(this,content,()=>roster(game.actors.contents,game.users.contents));
    if(this.showScreen){this.showScreen=false;content.querySelector('[data-view="screen"]').click()}

@@ -1,3 +1,4 @@
+import {bindMagicDrop} from "./magic-library.mjs";
 import {rechargeRows,requestRecharge} from "./recharge.mjs";
 import {creationEnabled,supplies as creationSupplies,requestCreation} from "./creation.mjs";
 import {researchView,requestResearch} from "./research.mjs";
@@ -184,6 +185,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
  async _onRender(ctx,opts){
   await super._onRender(ctx,opts);
   const root=this.element.querySelector(".ledger");
+  bindMagicDrop(root,this.document);
   const show=()=>{for(const el of root.querySelectorAll("[data-page]"))el.hidden=el.dataset.page!==this.page;
    for(const el of root.querySelectorAll("[data-nav]"))el.classList.toggle("chosen",el.dataset.nav===this.page)};
   show();
