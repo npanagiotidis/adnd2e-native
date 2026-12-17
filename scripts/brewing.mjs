@@ -1,3 +1,5 @@
+import {itemArt as catalogArt} from "./magic-art.mjs";
+import {gearArt} from "./core-art.mjs";
 import {proficiencyView,checkResult} from "./proficiencies.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native",key="potionBrewing";
@@ -10,7 +12,7 @@ let blocked=()=>false;
 // Optional campaign recipes. Outputs match the existing single-dose potion actions.
 const reagents={vial:["Empty alchemy vial",50],leaf:["Moonleaf",200],dew:["Mist dew",300],ember:["Ember pearl",500],dust:["Star dust",800],heart:["Titan heartstone",1200]};
 export const ingredients=Object.entries(reagents).map(([id,[name,price]])=>({
- name,type:"equipment",system:{kind:"alchemy-"+id,quantity:1,weight:0.1,price}
+ name,type:"equipment",img:gearArt[name],system:{kind:"alchemy-"+id,quantity:1,weight:0.1,price}
 }));
 export const recipes=[
  ["Healing",2,0,{leaf:2}],
@@ -28,7 +30,7 @@ export const recipes=[
  ["Invulnerability",8,-4,{heart:2,dust:2}]
 ].map(([name,hours,mod,parts])=>({name:"Potion of "+name,hours,mod,parts:{vial:1,...parts}}));
 export function resultItem(recipe){
- return {name:recipe.name,type:"equipment",img:"icons/svg/potion.svg",system:{quantity:1,weight:0.5,charges:1,chargeMax:1,chargeCost:1,power:recipe.name}};
+ return {name:recipe.name,type:"equipment",img:catalogArt(recipe.name)??"icons/svg/potion.svg",system:{quantity:1,weight:0.5,charges:1,chargeMax:1,chargeCost:1,power:recipe.name}};
 }
 function ingredient(i,id){
  const s=i.system;

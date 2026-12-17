@@ -42,8 +42,8 @@ function preview(p,o,t,scale){
  else g.lineStyle(3,0xffbd66).beginFill(0xe47723,.35).drawPolygon(coords).endFill();
  canvas.stage.addChild(g);return g;
 }
-export async function aimBreath(a){
- const p=breathPlan(a),aim=[...game.user.targets],scene=canvas.scene;
+export async function aimBreath(a,aim=[...game.user.targets]){
+ const p=breathPlan(a),scene=canvas.scene;
  check(gm()&&canvas.ready&&aim.length===1,"Active GM: target one token to aim.");
  const active=a.getActiveTokens();
  const src=a.token?.object??canvas.tokens.controlled.find(t=>t.actor===a)??(active.length===1?active[0]:null);

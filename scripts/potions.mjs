@@ -25,6 +25,11 @@ function recipe(i){
  const key=/^Potion of (.+)$/i.exec(i.name.trim())?.[1].toLowerCase();
  return Object.hasOwn(recipes,key)?recipes[key]:null;
 }
+export function readyPotion(i){
+ const s=i?.system;
+ return !!(i?.type==="equipment"&&s&&!s.secretId&&!s.ground&&!s.bag&&s.quantity===1&&s.chargeMax>0&&s.chargeCost>=1&&s.charges>=s.chargeCost&&
+  (recipe(i)||/^Potion of (Healing|Extra-healing)$/i.test(i.name)));
+}
 function has(a,kind){
  return a?.effects?.some(e=>e.active&&!e.duration?.expired&&e.getFlag?.(ns,"kind")===kind);
 }

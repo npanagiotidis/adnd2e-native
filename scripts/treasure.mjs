@@ -95,8 +95,8 @@ const corpse=()=>{
  check(selected.length===1&&dead(a),"Select one defeated NPC token with zero HP or Dead status.");
  return a;
 };
-const mark=a=>"hoard_"+a.uuid.replace(/[^a-zA-Z0-9]/g,"_");
-const recorded=a=>!!vault()?.getFlag(ns,mark(a));
+export const hoardKey=a=>"hoard_"+a.uuid.replace(/[^a-zA-Z0-9]/g,"_");
+const recorded=a=>[hoardKey(a),"personal_"+hoardKey(a),"lair_"+hoardKey(a)].some(k=>vault()?.getFlag(ns,k));
 function validate(a){
  gm();
  if(a)check(corpse()===a&&!recorded(a),"Selection changed or this NPC already had its treasure roll.");
@@ -109,18 +109,21 @@ export const describeLoot=(loot,privateView=false)=>{
  }
  return [coinText(loot.coins),...[...counts].map(([k,n])=>n+" x "+k)].filter(Boolean).join(" | ")||"No treasure";
 };
-export async function deposit(loot,a=null){
+export async function deposit(loot,a=null,claim=null){
  validate(a);
+ claim?.check();
  const b=await chest(),data=[];
  for(const entry of loot.items)data.push(await generatedCopy(entry));
  const created=data.length?await b.createEmbeddedDocuments("Item",data):[];
  try{
   check(created.length===data.length,"Treasure creation cancelled.");
   validate(a);
+  claim?.check();
   const next=plus(b,loot.coins),update=patch(next);
-  if(a)update["flags."+ns+"."+mark(a)]=true;
+  if(a)update["flags."+ns+"."+hoardKey(a)]=true;
+  for(const key of claim?.keys??[])update["flags."+ns+"."+key]=true;
   await b.update(update);
-  check(balance(b,next)&&(!a||recorded(a)),"Check the chest. Treasure update cancelled.");
+  check(balance(b,next)&&(!a||recorded(a))&&(!claim||claim.keys.every(k=>b.getFlag(ns,k))),"Check the chest. Treasure update cancelled.");
  }catch(e){
   if(created.length)await b.deleteEmbeddedDocuments("Item",created.map(i=>i.id));
   throw e;
@@ -176,7 +179,7 @@ async function rollTreasure(a){
  const loot=await generate(form.get("types"),form.get("currency"),die,chooseMagic);
  return preview(loot,a);
 }
-async function chooseMagic(key,options){
+export async function chooseMagic(key,options){
  const f=await prompt("DM choice / Table "+key,'<label>Choose a result<select name="choice">'+options.map((v,i)=>'<option value="'+i+'">'+esc(v.replace(/^!/,"Cursed / ").replace(/^#(\d):/,"$1 spells, levels "))+'</option>').join("")+'</select></label>',"Use result");
  if(!f)throw Error("Treasure generation cancelled.");
  return options[Number(f.get("choice"))];

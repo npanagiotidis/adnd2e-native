@@ -1,3 +1,4 @@
+import {battleSummary} from "./combat-log.mjs";
 import {stamp} from "./campaign-clock.mjs";
 import {isCompanion} from "./companions.mjs";
 import {grantXP} from "./careers.mjs";
@@ -22,7 +23,7 @@ async function save(e){
  await j.setFlag(ns,"records",records);
  check(saved(e.id)?.status===e.status&&saved(e.id)?.batch===e.batch,"Could not verify the saved ledger.");
 }
-function fallen(c){
+export function fallen(c){
  const a=c.actor,h=a.system.resources?.hitPoints;
  return !!(c.defeated||h?.max>0&&h.value<=0||a.effects?.some(e=>e.active&&e.statuses?.has("dead")));
 }
@@ -39,7 +40,7 @@ export function capture(b,prior){
  }
  return {id:b.id,title:(b.scene?.name||"Encounter")+" / "+b.id.slice(-5),round:b.round||0,time:game.time.worldTime,status:"open",foes:[...foes.values()],players:[...players]};
 }
-function snapshot(b){
+export function snapshot(b){
  const prior=saved(b.id);
  if(locked(prior))return prior;
  const e=capture(b,recent.get(b.id)??prior);
@@ -140,11 +141,12 @@ export function registerEncounters(refresh){
   if(!gm())return;
   const e=capture(b,recent.get(b.id)??saved(b.id));
   queue(async()=>{
-   if(!locked(saved(b.id))&&e.foes.length){
-    await save(e);
-    const down=e.foes.filter(f=>f.down),total=down.reduce((sum,f)=>sum+f.xp,0);
-    await ChatMessage.create({whisper:[game.user.id],content:"<b>"+esc(e.title)+" - "+total+" XP</b><p>"+down.length+" defeated NPCs. Review and award through Party / Encounters.</p>"});
-   }
+   if(!locked(saved(b.id))&&e.foes.length)await save(e);
+   const ledger=saved(b.id),down=e.foes.filter(f=>f.down);
+   const paid=ledger?.status==="paid";
+   const total=(paid?ledger.chosen:down).reduce((sum,f)=>sum+f.xp,0);
+   const details=paid?ledger.awards.map(r=>esc(r.name)+" +"+r.amount+" XP").join("<br>"):ledger?.status==="pending"||ledger?.status==="reversing"?"Incomplete XP transfer. Resume in Party / Encounters.":"XP not awarded. Review in Party / Encounters.";
+   await ChatMessage.create({whisper:[game.user.id],content:"<b>Combat complete &middot; "+esc(e.title)+" - "+total+" XP</b><p>"+down.length+" defeated NPCs &middot; "+e.round+" rounds</p>"+battleSummary(b)+(e.foes.length||paid?"<p>"+details+"</p>":"")});
    recent.delete(b.id);
    refresh();
   }).catch(err=>ui.notifications.error("Encounter archive: "+err.message));

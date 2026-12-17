@@ -1,3 +1,5 @@
+import {itemArt as catalogArt} from "./magic-art.mjs";
+import {gearArt} from "./core-art.mjs";
 import {classLevel,classGroup} from "./core.mjs";
 import {preparedSpell} from "./magic.mjs";
 import {payment} from "./shops.mjs";
@@ -13,7 +15,7 @@ const materials=[
  ["parchment","Scroll parchment",100,0],["paper","Fine scroll paper",200,5],["papyrus","Scroll papyrus",50,-5],
  ["quill","Enchanted quill",500,0],["chosen","Hand-picked enchanted quill",1000,5],["ink","Scribing ink",500,0]
 ];
-export const supplies=materials.map(([id,name,price])=>({name,type:"equipment",system:{kind:"scribe-"+id,quantity:1,weight:0.1,price}}));
+export const supplies=materials.map(([id,name,price])=>({name,type:"equipment",img:gearArt[name],system:{kind:"scribe-"+id,quantity:1,weight:0.1,price}}));
 const coinKeys=["pp","gp","ep","sp","cp"];
 const coins=a=>Object.fromEntries(coinKeys.map(k=>[k,a.system.resources.coins[k]]));
 const same=(a,p)=>coinKeys.every(k=>a.system.resources.coins[k]===p[k]);
@@ -83,7 +85,7 @@ export async function scribe(r,user){
   check(Number.isInteger(roll.total)&&roll.total>=1&&roll.total<=100,"Invalid scribing roll.");
   const success=roll.total<=chance;
   const name=(spell.kind==="wizard"?"Wizard":"Priest")+" scroll - L"+spell.level+" "+spell.name;
-  const data={type:"equipment",name,img:"icons/svg/scroll.svg",system:{weight:0.1,quantity:1,charges:1,chargeMax:1,chargeCost:1,power:name,scribeId:token,inscription:spell.complete?spell.id:""}};
+  const data={type:"equipment",name,img:catalogArt(name)??"icons/svg/scroll.svg",system:{weight:0.1,quantity:1,charges:1,chargeMax:1,chargeCost:1,power:name,scribeId:token,inscription:spell.complete?spell.id:""}};
   const matches=(e,n)=>a.items.get(e.item.id)===e.item&&e.item.system.quantity===e.old-n;
   const patch=(list,n)=>list.map(e=>({_id:e.item.id,"system.quantity":e.old-n}));
   let made,plan,paid=false;

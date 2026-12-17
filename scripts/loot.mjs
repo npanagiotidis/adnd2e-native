@@ -1,3 +1,4 @@
+import {gearArt} from "./core-art.mjs";
 import {lampInUse} from "./lights.mjs";
 import {onGround,inventory} from "./load.mjs";
 import {queue} from "./queue.mjs";
@@ -8,7 +9,7 @@ function gm(){
  check(game.user.isGM,"GM only.");
  check(!game.users?.activeGM||game.user.id===game.users.activeGM.id,"Use the active GM for shared loot.");
 }
-export const water={name:"Day Water",type:"equipment",system:{kind:"day-water",quantity:1,weight:4,price:0}};
+export const water={img:gearArt["Day Water"],name:"Day Water",type:"equipment",system:{kind:"day-water",quantity:1,weight:4,price:0}};
 export const drinks=a=>a.items.filter(i=>i.type==="equipment"&&!i.system.capacity&&i.system.quantity>0&&!onGround(a,i)&&
  (i.system.kind==="day-water"||i.system.kind!=="day-ration"&&/^(?:day water|daily water|water|water ration[s]?)$/i.test(i.name.trim())));
 export const countWater=a=>drinks(a).reduce((n,i)=>n+i.system.quantity,0);

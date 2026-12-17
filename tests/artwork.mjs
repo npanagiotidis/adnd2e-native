@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {existsSync,readFileSync,readdirSync} from "node:fs";
 import {join} from "node:path";
 import {library,makeEntry} from "../scripts/magic-library.mjs";
-import {artRoot,itemArt,previewArt} from "../scripts/magic-art.mjs";
+import {artRoot,itemArt,previewArt,legacyPreview,legacyItemArt,managedArt} from "../scripts/magic-art.mjs";
 globalThis.game={user:{id:"gm",isGM:true},users:{activeGM:{id:"gm"}}};
 const root=join(import.meta.dirname,"../artwork/magic"),used=new Set();
 function check(img){
@@ -13,12 +13,12 @@ function check(img){
  used.add(f);
 }
 for(const e of library){
- check(previewArt(e.key));
+ check(legacyPreview(e.key));assert.ok(managedArt(previewArt(e.key)));
  for(const high of [true,false]){
   const {item}=await makeEntry(e.key,async f=>{
    const [n,d]=f.split("d").map(Number);return high?n*d:n;
   });
-  check(item.img);check(itemArt(item.name));
+  assert.equal(item.img,previewArt(e.key));check(legacyItemArt(item.name));assert.ok(managedArt(itemArt(item.name)));
  }
 }
 assert.deepEqual([...used].sort(),readdirSync(root).sort());

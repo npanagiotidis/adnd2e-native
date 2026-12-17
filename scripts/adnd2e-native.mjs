@@ -1,3 +1,8 @@
+import {registerArtUpgrade} from "./art-upgrade.mjs";
+import {registerEquipment} from "./equipment-library.mjs";
+import {registerSpellLibrary} from "./spell-library.mjs";
+import {registerCombatLog} from "./combat-log.mjs";
+import {registerBattle} from "./battle.mjs";
 import {registerBestiary} from "./bestiary.mjs";
 import {registerMagicLibrary} from "./magic-library.mjs";
 import {registerRelics} from "./relics.mjs";
@@ -161,7 +166,7 @@ class AdndNpcData extends AdndCharacterData {
    overrideXP:new fields.BooleanField({initial:false}),rollOnDrop:new fields.BooleanField({initial:false}),
    attacks:new fields.ArrayField(new fields.SchemaField({
     poisonDamage:text("0"),allowSave:new fields.BooleanField({initial:true}),drain:integer(1,{min:1,max:25}),criticalKind:text(),criticalSize:text(),effect:text(),rounds:integer(1,{min:0,max:9999}),saveMod:integer(0,{min:-99,max:99}),
-    name:text("Natural attack"),damage:text("1d6"),count:integer(1,{min:1,max:12}),bonus:integer(0,{min:-50,max:50})
+    name:text("Natural attack"),speed:text(),damage:text("1d6"),count:integer(1,{min:1,max:12}),bonus:integer(0,{min:-50,max:50})
    }),{initial:[]}),special:text(),
    climate:text(),frequency:text(),organization:text(),activity:text(),diet:text(),intelligence:text(),treasure:text(),
    appearing:text(),movementModes:text(),sizeDetail:text(),moraleClass:text(),source:text(),reference:text(),variant:text(),
@@ -270,6 +275,8 @@ Hooks.once("init", () => {
   registerLights();
   registerExploration();
   registerIllness({adjust,isDead});
+  registerCombatLog();
+  registerBattle();
   registerParty({features,blocked,trapHit,illnessSave,publishSaves,isDead,woundView,equipmentAC,setSheetHP});
   registerRules();
   registerCasting();
@@ -289,6 +296,9 @@ Hooks.once("init", () => {
   registerIntelligent();
   registerRelics();
   registerMagicLibrary();
+  registerArtUpgrade();
+  registerSpellLibrary();
+  registerEquipment();
   registerBestiary();
   registerShop();
   registerBattlefield(opportunityAttack);

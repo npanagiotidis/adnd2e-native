@@ -1,3 +1,4 @@
+import {beginLog,finishLog,undoLog} from "./combat-log.mjs";
 import {dismissGroup} from "./companions.mjs";
 // Serialize GM actions and their undo so simultaneous damage cannot use the same old HP.
 const ns="adnd2e-native";
@@ -48,14 +49,17 @@ export function tracked(a,tokens,name,fn){
   const before=actors.map(snapshot);
   include=actor=>{if(!actors.some(v=>v.uuid===actor.uuid)){actors.push(actor);before.push(snapshot(actor))}};
   bonds=[];links=[];
+  const logId=beginLog(a,tokens,name);
   try{return await fn()}
   finally{
    const cards=links,groups=bonds;bonds=null;links=null;include=null;
-   const changes=actors.map((v,i)=>diff(v,before[i])).filter(Boolean);
+   let changes=[];
+   try{changes=actors.map((v,i)=>diff(v,before[i])).filter(Boolean)}
+   finally{finishLog(logId,changes,actors)}
    if(changes.length||cards.length||groups.length){
     const label=a.name+" · "+name+" → "+actors.filter(v=>changes.some(c=>c.uuid===v.uuid)).map(v=>v.name).join(", ");
     await ChatMessage.create({whisper:[game.user.id],content:foundry.utils.escapeHTML(label),
-     flags:{[ns]:{undo:{changes,cards,groups,done:false}}}});
+     flags:{[ns]:{undo:{changes,cards,groups,done:false,...(logId?{logId}:{})}}}});
    }
   }
  });
@@ -113,6 +117,7 @@ async function restore(msg){
   for(const [id,old] of declarations)await game.combat.combatants.get(id).update({["flags."+ns+".plan"]:old});
  }
  await msg.update({["flags."+ns+".undo"]:{done:true,changes:[]}});
+ await undoLog(undo.logId);
 }
 Hooks.on("renderChatMessageHTML",(msg,html)=>{
  if(!game.user.isGM||!msg.isAuthor)return;

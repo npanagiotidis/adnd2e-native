@@ -61,6 +61,11 @@ const entries=Object.entries(catalog).flatMap(([kind,levels])=>levels.flatMap((n
 for(const e of [...entries])if(e.kind==="priest"&&access.Ranger[e.level-1]?.includes(e.position)){
  entries.push({...e,kind:"ranger",id:e.id.replace("priest.","ranger.")});
 }
+export function librarySpells(){
+ return entries.filter(e=>e.kind!=="ranger").map(e=>({...e,
+  classes:e.kind==="wizard"?"Mage, Specialist, Bard":[...(e.cleric?["Cleric"]:[]),...Object.keys(access).filter(c=>access[c][e.level-1]?.includes(e.position))].join(", ")
+ }));
+}
 const byId=new Map(entries.map(e=>[e.id,e]));
 const custom=a=>(a.system.magic?.research??[]).filter(v=>v.complete);
 export const spellById=(a,id)=>byId.get(id)??custom(a).find(e=>e.id===id);

@@ -1,3 +1,5 @@
+import {logEvent} from "./combat-log.mjs";
+import {resolveOdor} from "./raven-encounters.mjs";
 import {protectedBy} from "./gear-wards.mjs";
 import {wearEnabled} from "./durability.mjs";
 import {chooseStudy,prepareStudy,resolveStudy,selectCurse,resolveCurse} from "./magic-items.mjs";
@@ -23,7 +25,7 @@ import {caption,preview} from "./injuries.mjs";
 import {relocate} from "./load.mjs";
 import {publishSaves,registerSaves} from "./area-saves.mjs";
 import {areaTargets,areaShapes,compileRule,configureRule,ruleFor,stunDice} from "./automation.mjs";
-import {sequence} from "./monster.mjs";
+import {sequence,routineChoice} from "./monster.mjs";
 import {findMember,unable,movement,plan} from "./tactics.mjs";
 import {conditions,conditionRows,visual,matches,immobile,afraid,immune,afflict,validateCondition} from "./conditions.mjs";
 import {classLevel} from "./core.mjs";
@@ -135,6 +137,7 @@ export async function adjust(a,b,amount,source=""){
  if(b.system.monster&&source==="holy")patch["system.monster.holyLoss"]=Math.max(0,Math.min(hp.max-previous,holy)-delta);
  if(holy&&delta>0&&source!=="regen")patch["system.monster.holyLoss"]=Math.max(0,holy-delta);
  await b.update(patch);
+ if(absorbed||previous!==b.system.resources.hitPoints.value)logEvent(a,b,{kind:"hp",uuid:b.uuid,delta:b.system.resources.hitPoints.value-previous,absorbed});
  if(delta)await reconcileHP(b,previous,grant,markDeath);
  if(delta<0||absorbed){await interrupt(b);await breakFocus(b,"Concentration broken by damage");await remove(b,"sleep")}
  await say(a,b.name+" · HP "+(delta>=0?"+":"")+delta);
@@ -165,8 +168,8 @@ export function playView(a,projectile=false){
  const item=t.transformed?null:worn(a,"weapon"),w=item?.system;
  const training=trainingFor(a,item,projectile);
  const rate=w?.ranges&&(projectile||w.category!=="Melee")?({"1/3":2/3,"1/2":1,"1":2,"2":4,"3":6})[w.ranges.split(" ")[0]]:null;
- const routine=a.type==="npc"&&plan(findMember(a))?.x?.routine;
- const strikes=routine?a.system.monster.attacks.reduce((n,r)=>n+r.count,0):0;
+ const routine=a.type==="npc"&&plan(findMember(a))?.x;
+ const strikes=routine?.routine?routineChoice(a,routine).strikes.length:0;
  const maximum=attackLimit(strikes?2*strikes:t.transformed?2*t.formAttacks:training.rate??rate??attacks,round,speed);
  const used=key===t.round?t.strikes:0;
  const race=family(a.system.identity.race);
@@ -321,7 +324,7 @@ export async function dispatch(a,x,area=false){
   x={...x,condition};
  }
  const personal=!!(x.id&&summonKind(action.name)&&!ruleFor(x.id))||self.includes(action.name)||x.innate&&["Enlarge","Invisibility","Blur","Change Self","Levitate"].includes(action.name);
- const tokens=personal||x.retreat||x.technique==="parry"?[]:targets;
+ const tokens=personal||action.name==="Other"||x.retreat||x.technique==="parry"?[]:targets;
  const scene=canvas.scene;
  if(action.name==="First Aid")checkAid(a,tokens);
  if(tokens.some(t=>!t.actor))throw Error("Select tokens with actors.");
@@ -382,7 +385,7 @@ export async function resolve(a,x,tokens,author=game.user.id){
  }
  if(name==="Attack"&&x.routine){
    requireThat(routineAllowed(a,author)&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid,"GM: target one opponent.");
-   const strikes=sequence(a),schedule=playView(a);
+   const strikes=routineChoice(a,x).strikes,schedule=playView(a);
    requireThat(!schedule.combat||!schedule.used,"An attack has already been used this round.");
    const speed=active(a,"Haste")?2:active(a,"Slow")?0.5:1;
    const limit=attackLimit(strikes.length*2,game.combat?.round||1,speed);
@@ -711,6 +714,7 @@ export async function applyPlayerSave(a,b,name,row,ok){
  if(row.device&&row.damage!=null)return deviceDamage(a,b,row,ok,adjust);
  if(row.trap)return deal(b,b,ok?(row.half?Math.floor(row.damage/2):0):row.damage,row.damageType,adjust,ok===false);
  if(row.illness){if(!ok)await applyIllness(b,row.illness);return}
+ if(row.deathOdor)return resolveOdor(b,ok);
  if(row.raven)return resolveRaven(b,row,ok,grant);
  if(row.monsterBreath)return breathDamage(a,b,row.damage,ok,adjust,row.damageType);
  if(row.monsterStrike){await applyStrike(a,b,row.monsterStrike,ok,monsterApi());return}

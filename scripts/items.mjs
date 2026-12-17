@@ -18,7 +18,7 @@ export class GearSheet extends api.HandlebarsApplicationMixin(sheets.ItemSheetV2
  static PARTS={item:{template:"systems/adnd2e-native/item.hbs"}};
  async _prepareContext(opts){
   const i=this.document;
-  return {...await super._prepareContext(opts),label:i.name,wear:wearView(i),relic:relicView(i),mind:mindView(i),artifact:magicView(i),masked:concealed(i)&&!game.user.isGM,editKind:game.user.isGM&&(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo),
+  return {...await super._prepareContext(opts),label:i.name,portrait:i.img,spellCard:i.type==="spell"&&i.flags?.["adnd2e-native"]?.spellId?(await import("./spell-library.mjs")).cardFor(i):null,wear:wearView(i),relic:relicView(i),mind:mindView(i),artifact:magicView(i),masked:concealed(i)&&!game.user.isGM,editKind:game.user.isGM&&(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo),
    showElements:(i.type==="weapon"||i.type==="equipment"&&!!i.system.ammo)&&(game.user.isGM||elements.some(k=>i.system.elements?.[k])),
    elementRows:elements.map(key=>({key,label:types[key],value:i.system.elements?.[key]||""})).filter(row=>game.user.isGM||row.value),
    kinds:Object.entries({"":"Untyped","-":"Use ammunition",B:"Bludgeoning",P:"Piercing",S:"Slashing","P/S":"Piercing / Slashing","P/B":"Piercing / Bludgeoning","B/S":"Bludgeoning / Slashing"}).map(([key,label])=>({key,label,selected:i.system.kind===key})),storage:i.type==="equipment"&&!i.system.ammo,profs:weaponNames.map(name=>({name,selected:name===i.system.proficiency})),effectiveSpeed:effectiveSpeed(i),s:i.system,ammo:i.type==="equipment"&&!!i.system.ammo,weapon:i.type==="weapon",armor:i.type==="armor",
@@ -26,7 +26,16 @@ export class GearSheet extends api.HandlebarsApplicationMixin(sheets.ItemSheetV2
  }
  async _onRender(ctx,opts){
   await super._onRender(ctx,opts);
+  const useButton=this.element.querySelector("[data-spell-use]");
+  if(useButton)useButton.disabled=false;
   this.element.querySelector(".gear-form").onclick=async e=>{
+   if(e.target.closest("[data-spell-use]")){
+    if(this.usingMagic)return;
+    this.usingMagic=true;
+    try{await (await import("./spell-library.mjs")).useSpell(this.document)}
+    catch(err){ui.notifications.warn(err.message)}finally{this.usingMagic=false}
+    return;
+   }
    const action=e.target.closest("[data-artifact]")?.dataset.artifact;
    if(!action||!this.isEditable||this.usingMagic)return;
    this.usingMagic=true;

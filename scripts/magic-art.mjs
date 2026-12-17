@@ -1,3 +1,4 @@
+import {magicArt} from "./core-art.mjs";
 // Bundled artwork filenames, indexed by table entry and generated name.
 export const artRoot="systems/adnd2e-native/artwork/magic/";
 const entries={
@@ -918,10 +919,21 @@ const names={
 };
 const scrolls=["magicscrollgold.svg","magicscrollsilver.svg","magicscrollpurpleribbon.svg","magicscrollgreenribbon.svg","magicscrollblueribbon.svg","magicscrollredribbon.svg"];
 
-export function previewArt(key){
+const coreImages=new Set(Object.values(magicArt));
+export const managedArt=img=>img?.startsWith(artRoot)||coreImages.has(img);
+export function currentArt(img){
+ if(!img?.startsWith(artRoot))return img;
+ const file=img.slice(artRoot.length);
+ return Object.hasOwn(magicArt,file)?magicArt[file]:img;
+}
+export function legacyPreview(key){
  return Object.hasOwn(entries,key)?artRoot+entries[key]:null;
 }
-export function itemArt(name){
+export function previewArt(key){
+ return currentArt(legacyPreview(key));
+}
+export function itemArt(name){return currentArt(legacyItemArt(name))}
+export function legacyItemArt(name){
  if(!name)return null;
  if(/^(Wizard|Priest) scroll - /.test(name))return artRoot+scrolls[name.length%scrolls.length];
  const normalized=name.replace(/^(Ring|Cloak) of Protection \+\d.*$/,"$1 of Protection +1")

@@ -1,0 +1,256 @@
+import {endRewards} from "./rewards.mjs";
+import {showLog} from "./combat-log.mjs";
+import {chooseGroup,actions as monsterActions} from "./monster-groups.mjs";
+import {conditionRows,conditions} from "./conditions.mjs";
+const fallback="icons/svg/mystery-man.svg";
+function imagePath(value){
+ return typeof value==="string"&&value&&!/^(?:javascript|data|blob):|[<>"*]/i.test(value)&&!/[.](webm|mp4|ogg)([?#]|$)/i.test(value)?value:fallback;
+}
+function badges(a){
+ const icons=new Map();
+ for(const r of conditionRows(a))icons.set(r.key,{src:r.img,label:r.label+" - "+r.time});
+ for(const id of a.statuses??[]){
+  if(icons.has(id)||[...icons.keys()].some(k=>conditions[k]?.[1]===id))continue;
+  const effect=globalThis.CONFIG?.statusEffects?.find?.(e=>e.id===id);
+  const label=effect?.name?game.i18n.localize(effect.name):id[0].toUpperCase()+id.slice(1);
+  icons.set(id,{src:effect?.img||(id==="prone"?"icons/svg/falling.svg":null),label});
+ }
+ return [...icons.values()].map(({src,label})=>'<span class="bb-badge" title="'+esc(label)+'">'+(src?'<img alt="'+esc(label)+'" src="'+esc(imagePath(src))+'">':esc(label))+'</span>').join("");
+}
+export function hudIdentity(c){
+ const a=c.actor,detail=a&&(game.user.isGM||a.isOwner);
+ const portrait=imagePath(detail?a.img||c.img||c.token?.texture?.src:c.img||c.token?.texture?.src);
+ let info="";
+ if(detail){
+  const hp=a.system.resources?.hitPoints;
+  if(Number.isFinite(hp?.value)&&Number.isFinite(hp.max)&&hp.max>0){
+   const percent=Math.max(0,Math.min(100,Math.round(hp.value/hp.max*100)));
+   info='<span class="bb-health '+(percent<=25?"critical":percent<=50?"hurt":"healthy")+'"><progress max="100" value="'+percent+'" aria-label="Hit points"></progress>'+hp.value+' / '+hp.max+'</span>';
+  }
+  info+='<span class="bb-badges">'+badges(a)+'</span>';
+ }
+ return '<img class="bb-portrait" alt="" src="'+esc(portrait)+'"><span class="bb-identity"><span>'+esc(c.name)+'</span>'+info+'</span>';
+}
+export function autoBattle(open){
+ const key="autoOpenBattle",seen=new WeakSet();
+ game.settings.register(ns,key,{name:"Battle Tracker - Open when combat starts",hint:"Open the Battle Tracker automatically for your account. Shift+B always works.",scope:"user",config:true,type:Boolean,default:true});
+ function sync(b){
+  if(!b)return;
+  if(!b.started){seen.delete(b);return}
+  if(b!==game.combat||seen.has(b)||!game.ready)return;
+  seen.add(b);
+  if(game.settings.get(ns,key))open();
+ }
+ Hooks.once("ready",()=>sync(game.combat));
+ Hooks.on("updateCombat",sync);
+ Hooks.on("createCombat",sync);
+ Hooks.on("canvasReady",()=>sync(game.combat));
+}
+import {readyPotion} from "./potions.mjs";
+import {dispatch,resolve,playView} from "./play.mjs";
+import {worn} from "./items.mjs";
+import {magicView,spellAction} from "./magic.mjs";
+import {plan,unable,stance,manage,initiatives} from "./tactics.mjs";
+import {execute,begin} from "./declarations.mjs";
+import {phase,visibleTurns,listenDelay,delay,targetToken,toggleTarget,readiness,declaredTargets} from "./battle-actions.mjs";
+import {queue} from "./queue.mjs";
+const ns="adnd2e-native",gm=()=>game.user===game.users.activeGM;
+const esc=v=>foundry.utils.escapeHTML(String(v??""));
+const button=(k,label,cls="")=>'<button type="button" class="'+cls+'" data-battle-cmd="'+k+'">'+esc(label)+'</button>';
+const can=c=>c?.actor?.isOwner&&visibleTurns(game.combat,game.user).includes(c);
+function spells(a){
+ const m=a.system.magic;
+ if(!m?.rested||m.open||!m.prepared?.length)return [];
+ const view=magicView(a);
+ return view.over?[]:view.books.flatMap(b=>b.levels.flatMap(l=>l.prepared.map(p=>({...p,level:l.level}))));
+}
+export function quickActions(a){
+ const t=a.system.training,w=worn(a,"weapon");
+ const melee=w&&!t.transformed&&!["Bow","Crossbow","Thrown","Sling"].includes(w.system.category)&&!(w.system.category==="Other"&&w.system.ranges);
+ const move=!t.bedDays&&!a.statuses?.has("prone");
+ const options=[];
+ if(melee&&move)options.push("Charge");
+ if(!t.transformed)options.push("Parry");
+ if(melee&&move&&a.system.identity?.className?.split("/").includes("Thief"))options.push("Backstab");
+ if(move)options.push("Withdraw","Flee");
+ return options;
+}
+export function quickRequest(a,cmd,targets){
+ if(!quickActions(a).includes(cmd))throw Error("Action unavailable. Check your form, stance and weapon.");
+ if(cmd==="Withdraw"||cmd==="Flee")return {name:"Other",retreat:cmd};
+ if(cmd!=="Parry"&&(targets.size!==1||![...targets][0]?.actor||[...targets][0].actor.uuid===a.uuid))throw Error("Target one opponent.");
+ return {name:"Attack",weapon:"Melee",ac:10,bonus:0,side:"auto",height:"auto",screen:"",
+  mode:cmd==="Backstab"?"backstab":"",charge:cmd==="Charge",technique:cmd==="Parry"?"parry":""};
+}
+function controls(c,s,spell,potion){
+ const a=c.actor,p=plan(c),h=a.system.resources.hitPoints,t=a.system.training;
+ const w=worn(a,"weapon"),routine=a.type==="npc"&&a.system.monster?.attacks?.length&&!t.transformed;
+ const attack=t.transformed?"Natural attack":w?.name;
+ const prone=a.statuses?.has("prone");
+ const targets=[...game.user.targets].filter(t=>game.user.isGM||!t.document.hidden&&t.isVisible&&!game.combat.turns.some(v=>v.token===t.document&&(v.hidden||v.visible===false))).map(t=>t.name);
+ let html='<div class="bb-focus"><div><strong>'+esc(c.name)+'</strong><span>HP '+h.value+' / '+h.max+' &nbsp; AC '+a.system.combat.armorClass+' &nbsp; THAC0 '+a.system.combat.thac0+'</span></div>'+button("sheet","Sheet")+'</div>';
+ html+='<div class="bb-targets"><span>Selected &middot; <b>'+esc(targets.join(", ")||"Use the crosshair or the map")+'</b></span>'+(game.user.targets.size?button("untarget","Clear targets"):"")+'</div>';
+ const locked=declaredTargets(p);
+ if(locked.length)html+='<p>Declared targets &middot; <b>'+esc(locked.join(", "))+'</b></p>';
+ if(!s||c.defeated||unable(c))return html+'<p>'+esc(stance(c)||"No actions available")+'</p>';
+ if(p)html+='<p class="bb-plan">'+esc(p.label)+' &middot; '+esc(p.status)+' &middot; Roll '+p.total+(p.delayed?' &middot; Delayed':'')+'</p>';
+ if(s.open&&p)return html+'<div class="bb-actions">'+button("delay",p.delayed?"Cancel Delay":"Delay Action","bb-main")+(gm()?button("clear","Clear declaration"):"")+'</div><small>Delay moves this action after normal declarations without a new roll.</small>';
+ if(!s.open){
+  if(game.combat.combatant===c&&p?.status==="done"&&p.x.name==="Attack"&&p.x.technique!=="parry"&&!p.x.routine&&!p.x.charge&&attack){
+   const v=playView(a);
+   if(v.maximum>v.used)html+=button("attack",attack+" ("+(v.maximum-v.used)+" left)","bb-main");
+  }
+  return html;
+ }
+ html+='<div class="bb-actions">'+(attack?button("attack",attack+"  +"+a.system.combat.weaponSpeed,"bb-main"):"")+
+ button("other","General Action")+(prone?button("stand","Stand Up","bb-main"):"")+button("aid","First Aid")+'</div>';
+ if(routine){
+  const options=monsterActions(a).filter(o=>o.x.routine&&(gm()||o.x.attackRow==null));
+  if(options.length)html+='<div class="bb-spell"><select data-routine aria-label="Natural attack and initiative">'+options.map((o,i)=>'<option value="'+i+'">'+esc(o.label)+'</option>').join("")+'</select>'+button("routine","Roll initiative","bb-main")+'</div>';
+ }
+ const actions=quickActions(a);
+ if(actions.length)html+='<div class="bb-actions bb-tactics">'+actions.map(k=>button(k,k)).join("")+'</div>';
+ const bottles=a.items.filter(readyPotion);
+ if(bottles.length)html+='<div class="bb-spell"><select data-potion aria-label="Available potion">'+bottles.map(i=>'<option value="'+esc(i.id)+'" '+(potion===i.id?'selected':'')+'>'+esc(i.name)+' ('+Math.floor(i.system.charges/i.system.chargeCost)+')</option>').join("")+'</select>'+button("drink","Use Potion")+'</div>';
+ const list=spells(a);
+ if(list.length){
+  const current=list.find(p=>p.id===spell)??list[0];
+  html+='<div class="bb-spell"><select data-prepared aria-label="Prepared spell">'+list.map(p=>'<option value="'+esc(p.id)+'" '+(p===current?'selected':'')+'>Lv '+p.level+' &middot; '+esc(p.name)+' ('+p.qty+')</option>').join("")+'</select>'+button("cast","Cast","bb-main")+(current.area?button("area","Area"):"")+'</div>';
+ }
+ return html+'<small>Declare once. Initiative includes weapon speed or casting time.</small>';
+}
+export function registerBattle(){
+ let panel,timer;
+ class Battle extends foundry.applications.api.ApplicationV2 {
+  static DEFAULT_OPTIONS={id:"adnd2e-battle",window:{title:"Battle Tracker",icon:"fa-solid fa-dice-d20",resizable:true},position:{width:520,height:"auto"}};
+  async _renderHTML(){
+   const b=game.combat,s=phase(b);
+   if(!b?.started)return "<p>Start combat to use the tracker.</p>";
+   const turns=visibleTurns(b,game.user),owned=turns.filter(can);
+   if(!s?.open&&this.lastTurn!==b.combatant?.id&&owned.includes(b.combatant))this.selected=b.combatant.id;
+   this.lastTurn=s?.open?null:b.combatant?.id;
+   const c=owned.find(v=>v.id===this.selected)??owned.find(v=>v.actor===game.user.character)??owned.find(v=>!v.defeated&&!plan(v))??owned[0];
+   this.selected=c?.id;
+   const preview=new Map(s?.open?initiatives(b).map(u=>[u._id,u.initiative]):[]);
+   if(s?.open)turns.sort((x,y)=>(preview.get(x.id)??Infinity)-(preview.get(y.id)??Infinity));
+   const progress=readiness(turns);
+   const waiting=progress.waiting.filter(can);
+   this.waiting=waiting.map(v=>v.id);
+   const summary=s?.open?'<div class="bb-progress"><span>'+progress.declared+' / '+progress.total+' declared</span><progress max="'+Math.max(1,progress.total)+'" value="'+progress.declared+'"></progress>'+(waiting.some(v=>v!==c)?button("waiting","Next undeclared"):"")+'</div>':"";
+   const rows=turns.map(v=>{
+    const own=can(v),p=plan(v),token=targetToken(v);
+    const selected=token&&game.user.targets.has(token);
+    const aim='<button type="button" class="bb-aim" data-aim="'+esc(v.id)+'" aria-label="Target '+esc(v.name)+'" aria-pressed="'+!!selected+'" title="Target / Shift-click to add or remove" '+(token?"":"disabled")+'><i class="fa-solid fa-crosshairs"></i></button>';
+    const label=v.defeated?"Defeated":own?stance(v)||(p?(p.delayed?"Delay / ":"")+p.label+" / "+p.status:s?.open?"Waiting":"Manual"):s?.open&&v.actor&&!unable(v)?(p?"Declared":"Waiting"):"";
+    const now=s&&!s.open&&v===b.combatant;
+    return '<div class="bb-entry"><button type="button" data-row="'+esc(v.id)+'" class="'+(v===c?"chosen ":"")+(now?"current":"")+'" '+(now?'aria-current="step" ':"")+(own?"":"disabled")+'><b>'+esc(v.initiative??"-")+'</b>'+hudIdentity(v)+'<small>'+(now?'<strong class="bb-turn">Active turn</strong>':'')+esc(label)+'</small></button>'+aim+'</div>';
+   }).join("");
+   const gmBar=gm()?'<footer>'+button("log","Combat Log")+button("rewards","End & Rewards")+(c?button("status","Morale / Status"):"")+(!s?button("open","Open declarations"):s.open?button("monsters","Monster initiative")+button("begin","Begin turns","bb-main"):button("retry","Retry")+button("next",b.turn===b.turns.length-1?"Next round":"Next turn","bb-main"))+'</footer>':"";
+   return '<div class="bb-body" data-combat="'+esc(b.id)+'" data-key="'+esc(s?.key)+'" data-turn="'+esc(b.turn)+'" data-phase="'+(s?.open?"open":"closed")+'"><header>Round '+b.round+'<span>'+(!s?"Waiting for GM":s.open?"Declarations":"Turns")+'</span></header>'+summary+'<div class="bb-list">'+rows+'</div><small>Shift-click a crosshair for multiple targets.</small>'+(c?controls(c,s,this.spell,this.potion):'<p>Waiting for a character you control.</p>')+gmBar+'</div>';
+  }
+  _replaceHTML(html,content){
+   const offset=content.querySelector(".bb-list")?.scrollTop||0;
+   const prior=content.querySelector("[data-routine]")?.selectedOptions[0]?.textContent;
+   const priorId=content.querySelector(".chosen")?.dataset.row;
+   const priorRound=content.querySelector(".bb-body")?.dataset.key;
+   content.innerHTML=html;
+   const root=content.querySelector(".bb-body");
+   if(!root)return;
+   const list=root.querySelector(".bb-list");
+   list.scrollTop=offset;
+   const pick=root.querySelector("[data-routine]");
+   if(pick&&prior&&priorId===this.selected&&priorRound===root.dataset.key){
+    const option=[...pick.options].find(o=>o.textContent===prior);
+    if(option)option.selected=true;
+   }
+   const active=list.querySelector(".current");
+   const focus=active?root.dataset.combat+"/"+root.dataset.key+"/"+active.dataset.row:null;
+   if(focus&&focus!==this.lastFocus)active.scrollIntoView({block:"nearest",inline:"nearest"});
+   this.lastFocus=focus;
+   root.addEventListener("error",event=>{
+    const img=event.target;
+    if(img.matches?.("img")&&img.getAttribute("src")!==fallback)img.src=fallback;
+   },true);
+   root.onchange=e=>{if(e.target.matches("select:not([data-routine])")){if(e.target.matches("[data-potion]"))this.potion=e.target.value;else this.spell=e.target.value;refresh()}};
+   root.onclick=async e=>{
+    const el=e.target.closest("button");
+    if(!el||this.busy)return;
+    const b=game.combat,s=phase(b),cmd=el.dataset.battleCmd;
+    if(!b?.started||b.id!==root.dataset.combat||String(s?.key??"")!==root.dataset.key||String(b.turn??"")!==root.dataset.turn||!!s?.open!==(root.dataset.phase==="open"))return refresh();
+    const c=b.combatants.get(el.dataset.row||this.selected);
+    this.busy=true;el.disabled=true;
+    try{
+     if(el.dataset.aim)return toggleTarget(b.combatants.get(el.dataset.aim),e.shiftKey);
+     if(cmd==="untarget"){for(const t of [...game.user.targets])t.setTarget(false,{releaseOthers:false});return}
+     if(cmd==="waiting"&&s?.open){
+      const ids=this.waiting.filter(id=>can(b.combatants.get(id))&&!plan(b.combatants.get(id)));
+      if(ids.length){this.selected=ids[(ids.indexOf(this.selected)+1)%ids.length];this.spell=null}
+      return;
+     }
+     if(gm()){
+      if(cmd==="open"&&!s)return await b.update({["flags."+ns+".roundState"]:{key:foundry.utils.randomID(),open:true}});
+      if(cmd==="rewards")return await endRewards(b);
+      if(cmd==="log")return await showLog();
+      if(cmd==="monsters"&&s?.open)return await chooseGroup(b);
+      if(cmd==="begin"&&s?.open)return await begin(b,resolve);
+      if(cmd==="retry"&&s&&!s.open)return await execute(b,resolve);
+      if(cmd==="next"&&s&&!s.open){
+       if(plan(b.combatant)?.status==="pending"&&!b.combatant.defeated&&!unable(b.combatant))throw Error("Current action still pending. Retry or clear it in the main tracker.");
+       return await b.nextTurn();
+      }
+     }
+     if(!can(c))return;
+     if(el.dataset.row){this.selected=c.id;this.spell=null;return}
+     const a=c.actor;
+     if(cmd==="sheet")return a.sheet.render({force:true});
+     if(cmd==="status"&&gm())return await manage(c);
+     if(cmd==="delay")return await delay(c);
+     if(cmd==="clear"&&gm())return await queue(async()=>{
+      if(phase(b)?.open&&phase(b).key===s.key&&plan(c)?.status==="pending")await c.update({initiative:null,["flags."+ns+".plan"]:null},{turnEvents:false});
+     });
+     if(!s||c.defeated||unable(c)||s.open&&plan(c)||!s.open&&cmd!=="attack")return;
+     if(cmd==="drink"){
+      const id=root.querySelector("[data-potion]").value;
+      if(!readyPotion(a.items.get(id)))throw Error("Potion no longer available.");
+      return await dispatch(a,{name:"Other",potion:id});
+     }
+     if(["Charge","Parry","Backstab","Withdraw","Flee"].includes(cmd)){
+      const request=quickRequest(a,cmd,game.user.targets),target=[...game.user.targets][0];
+      if(cmd==="Backstab"&&!await foundry.applications.api.DialogV2.confirm({window:{title:"Backstab"},content:"<p>Confirm the target is unaware and you can strike from behind.</p>",rejectClose:false}))return;
+      if(cmd==="Flee"&&!await foundry.applications.api.DialogV2.confirm({window:{title:"Flee"},content:"<p>Fleeing exposes you to free rear attacks. Continue?</p>",rejectClose:false}))return;
+      if(phase(b)?.key!==s.key||!phase(b)?.open||game.combat!==b||cmd==="Backstab"&&(game.user.targets.size!==1||!game.user.targets.has(target)))throw Error("Round or target changed. Choose again.");
+      return await dispatch(a,request);
+     }
+     if(cmd==="cast"||cmd==="area")return await spellAction(a,cmd,root.querySelector("[data-prepared]").value,0);
+     if(cmd==="other"||cmd==="stand")return await dispatch(a,{name:"Other",stand:cmd==="stand"});
+     if(cmd==="aid")return await dispatch(a,{name:"First Aid"});
+     if(cmd==="attack"||cmd==="routine"){
+      if(game.user.targets.size!==1)throw Error("Target one token in the tracker or on the map.");
+      if(cmd==="routine"){
+       const select=root.querySelector("[data-routine]");
+       const chosen=monsterActions(a).filter(o=>o.x.routine)[select.selectedIndex];
+       if(!chosen||chosen.label!==select.selectedOptions[0].textContent)throw Error("Attack changed. Choose again.");
+       return await dispatch(a,chosen.x);
+      }
+      return await dispatch(a,{name:"Attack",routine:false,mode:"",weapon:"Melee",ac:10,bonus:0,side:"auto",height:"auto",screen:""});
+     }
+    }catch(err){ui.notifications.warn(err.message)}
+    finally{this.busy=false;refresh()}
+   };
+  }
+ }
+ function refresh(){
+  clearTimeout(timer);
+  timer=setTimeout(()=>{if(panel?.rendered&&!panel.busy)panel.render({force:false})},80);
+ }
+ function open(){if(!panel?.rendered)panel=new Battle();panel.render({force:true})}
+ Hooks.on("adnd2eOpenBattle",open);
+ for(const hook of ["combatTurnChange","updateCombat","createCombatant","deleteCombatant","updateCombatant","deleteCombat","updateToken","updateActor","createActiveEffect","updateActiveEffect","deleteActiveEffect","updateItem","createItem","deleteItem","targetToken","canvasReady","sightRefresh","deleteToken"])Hooks.on(hook,refresh);
+ autoBattle(open);
+ listenDelay();
+ game.keybindings.register(ns,"battle",{name:"Battle Tracker",editable:[{key:"KeyB",modifiers:["Shift"]}],restricted:false,repeat:false,precedence:CONST.KEYBINDING_PRECEDENCE.PRIORITY,onDown:()=>{
+  if(!game.ready||document.activeElement?.matches("input,textarea,select,[contenteditable=true]"))return false;
+  if(panel?.rendered)panel.close();else open();
+  return true;
+ }});
+}

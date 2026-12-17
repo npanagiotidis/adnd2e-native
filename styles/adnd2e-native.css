@@ -234,3 +234,81 @@
 #adnd2e-party .wilderness>div:not([hidden]) {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:8px 0}
 #adnd2e-party .wilderness input[type=number] {width:75px}
 #adnd2e-party .wilderness [data-wild-preview] {font-weight:bold}
+
+#adnd2e-battle .bb-body {display:grid;gap:10px;max-height:76vh;overflow:auto;padding:3px;grid-template-columns:minmax(0,1fr)}
+#adnd2e-battle .bb-body header,#adnd2e-battle .bb-focus,#adnd2e-battle footer,#adnd2e-battle .bb-actions,#adnd2e-battle .bb-spell {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#adnd2e-battle .bb-body header {background:#292323;color:#ffe9bc;padding:10px 12px;font:bold 17px Georgia,serif;justify-content:space-between;border-left:4px solid #ce9c54}
+#adnd2e-battle .bb-body header span {font:600 12px sans-serif;text-transform:uppercase;letter-spacing:1px}
+#adnd2e-battle .bb-list {overflow:auto;max-height:32vh;display:grid;gap:3px}
+#adnd2e-battle .bb-list button {display:grid;grid-template-columns:34px minmax(0,1fr) minmax(0,1fr);text-align:left;height:auto;min-height:34px;border:1px solid transparent;border-left:4px solid transparent;opacity:1;color:inherit;background:#9984641c;white-space:normal;overflow-wrap:anywhere}
+#adnd2e-battle .bb-list button.current {border-left-color:#d69030;font-weight:bold}
+#adnd2e-battle .bb-list button.chosen {border-color:#b78a49;background:#d4a5542e}
+#adnd2e-battle .bb-list b {text-align:center}
+#adnd2e-battle .bb-list small {text-align:right}
+#adnd2e-battle .bb-body p {margin:0}
+#adnd2e-battle .bb-body button.bb-main {background:#712937;color:#fff4dd;border-color:#602632}
+#adnd2e-battle .bb-actions button {flex:1 1 auto;min-height:34px}
+#adnd2e-battle .bb-spell select {flex:1;min-width:130px}
+#adnd2e-battle .bb-focus {justify-content:space-between}
+#adnd2e-battle .bb-focus strong {display:block;font: bold 18px Georgia,serif}
+#adnd2e-battle .bb-focus span {font-size:13px}
+#adnd2e-battle footer {border-top:1px solid #99846480;padding-top:10px;justify-content:flex-end}
+
+#adnd2e-battle .bb-entry {display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:4px}
+#adnd2e-battle .bb-list .bb-aim {display:grid;grid-template-columns:auto;place-items:center;padding:0;border:1px solid #99846466}
+#adnd2e-battle .bb-list .bb-aim:disabled {opacity:.3}
+#adnd2e-battle .bb-list .bb-aim[aria-pressed=true] {color:#fff4dd;background:#712937}
+#adnd2e-battle .bb-aim i {margin:0}
+#adnd2e-battle .bb-progress,#adnd2e-battle .bb-targets {display:flex;align-items:center;gap:10px;justify-content:space-between}
+#adnd2e-battle .bb-progress progress {min-width:40px;flex:1;accent-color:#886330;height:9px}
+#adnd2e-battle .bb-targets span {overflow-wrap:anywhere}
+#adnd2e-battle .bb-targets button,#adnd2e-battle .bb-progress button {flex:none;font-size:12px}
+
+#adnd2e-battle .bb-tactics {border-top:1px solid #99846466;padding-top:8px}
+#adnd2e-battle .bb-tactics button {font-size:13px;min-height:30px}
+
+#adnd2e-battle .bb-list button[data-row] {grid-template-columns:26px 40px minmax(0,1.3fr) minmax(0,1fr);align-items:center;gap:7px;min-height:54px;padding:5px 7px;line-height:1.2}
+#adnd2e-battle .bb-list button[data-row].current {border:1px solid #ca902f;border-left:4px solid #ca902f;background:linear-gradient(90deg,#d9a44140,#d9a4410a)}
+#adnd2e-battle .bb-portrait {width:40px;height:40px;border-radius:50%;object-fit:cover;background:#3c3128;border:1px solid #ae9264}
+#adnd2e-battle .bb-identity {display:grid;min-width:0;gap:3px;text-align:left;font-weight:600}
+#adnd2e-battle .bb-health {display:flex;align-items:center;gap:5px;font:11px sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+#adnd2e-battle .bb-health progress {flex:1;min-width:0;height:9px;accent-color:#338357}
+#adnd2e-battle .bb-health.hurt progress {accent-color:#c28222}
+#adnd2e-battle .bb-health.critical progress {accent-color:#bd3733}
+#adnd2e-battle .bb-badges {display:flex;flex-wrap:wrap;gap:2px}
+#adnd2e-battle .bb-badges:empty {display:none}
+#adnd2e-battle .bb-badge {display:inline-flex;font:11px sans-serif;color:white;background:#382e2a;padding:2px;border-radius:3px}
+#adnd2e-battle .bb-badge img {width:16px;height:16px;border:0}
+#adnd2e-battle .bb-turn {display:block;width:fit-content;margin:0 0 3px auto;border-radius:3px;background:#714115;color:#fff4d8;font:600 11px sans-serif;padding:3px 6px}
+
+.bb-groups {max-height:65vh;overflow:auto;padding-right:6px}
+.bb-groups fieldset {margin-bottom:12px;min-width:0}
+.bb-groups fieldset>div {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr) minmax(0,1.15fr);align-items:center;gap:8px;padding:4px;overflow-wrap:anywhere}
+.bb-groups fieldset>div:first-of-type {background:#ae904c2e;padding:8px 4px;margin-bottom:4px}
+.bb-groups select {min-width:0;width:100%}
+.bb-groups legend {font-weight:bold}
+
+.native-log-scroll {max-height:68vh;overflow:auto;padding-right:6px}
+.native-round-log {padding:8px;overflow-wrap:anywhere}
+.native-log-scroll .native-round-log + .native-round-log {border-top:1px solid #aa8e65;margin-top:12px}
+.native-round-log h3 {border-left:4px solid #bc955b;background:#382e2a;color:#fff4dd;padding:7px 10px}
+.native-round-log summary {font-weight:bold;cursor:pointer}
+.native-round-log li {margin:5px 0;line-height:1.35}
+
+.native-rewards {display:grid;gap:10px;overflow:auto;max-height:65vh;overflow-wrap:anywhere}
+.native-rewards fieldset {border:1px solid #aa8e65;padding:8px 12px;min-width:0}
+.native-rewards legend {font-weight:bold}
+.native-rewards label {display:flex;align-items:center;gap:8px;padding:4px 0}
+.native-rewards label+label {border-top:1px solid #99846444}
+.native-rewards input {flex:none}
+
+.native-rewards .reward-drops label span {flex:1;min-width:0}
+.native-rewards .reward-drops label small {display:block}
+.native-rewards .reward-drops input[type=text] {width:38%;min-width:90px}
+.native-rewards .reward-drops select {flex:1}
+
+.native-record .spell-entry img{float:right;border:2px solid #977039;border-radius:6px}
+.native-record .spell-entry dl{clear:both;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;padding:12px 0;border-block:1px solid #987b50}
+.native-record .spell-entry dt{font-weight:bold}
+.native-record .spell-entry dd{margin:0}
+.native-record .spell-entry textarea{min-height:100px}

@@ -1,3 +1,4 @@
+import {logEvent} from "./combat-log.mjs";
 import {wear} from "./durability.mjs";
 import {protectedAttack} from "./potions.mjs";
 import {mountedAttack} from "./mounts.mjs";
@@ -107,8 +108,10 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const sourceWeapon=naturalName?{kind:x.criticalKind}:gear?.system??{kind:x.damageType};
  const invulnerable=hit&&b&&protectedAttack(a,b,naturalName,sourceWeapon,resolved?.ammo?.system,x.enchanted||elementDice.length);
  const blocked=invulnerable?"Potion of Invulnerability":hit&&b&&immunity(b,sourceWeapon,resolved?.ammo?.system,naturalName?a.system.monster?.naturalMagic:0,elementDice.length>0);
+ const intercepted=!blocked&&b&&await intercept(b,hit,protection,a);
+ logEvent(a,b,{kind:"attack",label:naturalName||gear?.name||context.label||"Attack",natural,hit:hit&&!intercepted,critical:!!critical&&!intercepted,note:blocked|| (intercepted?"Intercepted":"")});
  if(blocked){chain.again=false;await ChatMessage.create({speaker,content:foundry.utils.escapeHTML(b.name+" - "+blocked+" - no damage")});return}
- if(b&&await intercept(b,hit,protection,a))return;
+ if(intercepted)return;
  if(!hit)return;
  if(!damage)return ChatMessage.create({speaker,content:"No damage dice supplied."});
  let injury,damageMode=critical;
@@ -128,7 +131,8 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  }
  const {points,extras}=await weaponDamage(a,x.mode,{name:naturalName||"Attack",system:{damageRoll:damage,damageBonus:0}},protection.reduce,{...x,elementDice,splitDamage:true,critical:damageMode,naturalStrike:!!naturalName,chargeDouble:!!x.brace||!!x.charge&&/lance/i.test(gear?.name??"")},context.item);
  if(!b||b.system.resources.hitPoints.max<=0)return ChatMessage.create({speaker,content:"Damage rolled only · select a target with maximum HP to apply automatically."});
- const {physical:applied,total}=await dealWeapon(a,b,points,kind,extras,adjust);
+ const bluntMagic=kind.split("/").includes("B")&&Math.max(sourceWeapon?.magicBonus||0,resolved?.ammo?.system?.magicBonus||0)>0&&b.flags?.["adnd2e-native"]?.bestiaryId==="straskel-0-0"&&b.system.monster?.damageRates?.B===50;
+ const {physical:applied,total}=await dealWeapon(a,b,points,kind,extras,adjust,bluntMagic);
  if(!total)return;
  if(natural===20&&applied&&!b.system.training.transformed)await wear(b,worn(b,"armor")??(!x.rear&&!x.ignoreShield?worn(b,"shield"):null));
  if(applied&&injury&&injurySave)await injurySave(a,b,{...injury,weapon:naturalName||gear.name,damage:applied});

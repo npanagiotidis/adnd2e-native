@@ -48,6 +48,9 @@
 <main><nav>{{#each pages}}<button type="button" data-nav="{{name}}">{{name}}</button>{{/each}}</nav>
 {{#if monster}}
 <section data-page="Monster" class="monster-sheet">
+{{#if monster.scene}}<blockquote><strong>Encounter</strong><br>{{monster.scene}}</blockquote>
+{{#if monster.checks.length}}<small>Target affected characters first. {{#if monster.odor}}For Death Odor select only those entering 30 yards for the first time.{{/if}} The GM applies consequences.</small>
+<div class="row">{{#each monster.checks}}<button type="button" data-cmd="ravenEncounter" data-arg="{{this}}">{{this}}</button>{{/each}}</div>{{/if}}{{/if}}
 {{#if monster.sourceLink}}<div class="row"><img src="{{portrait}}" alt="{{person}}" width="72" height="72" style="object-fit:contain"><div><strong>{{s.monster.variant}}</strong><br><a href="{{monster.sourceLink}}" target="_blank" rel="noopener noreferrer">Full entry on Complete Compendium</a>{{#if monster.artNote}}<br><small>{{monster.artNote}}</small>{{/if}}</div></div>{{/if}}
 {{#if monster.review}}<p><strong>GM review</strong> &middot; {{monster.review}}. Check the original values under Details before play.</p>{{/if}}
 <div class="monster-heading"><div><small>MONSTER RECORD</small><h2>{{person}}</h2></div><div><b>{{monster.award}} XP</b><small>per creature</small></div></div>
@@ -107,6 +110,7 @@
 <input type="number" aria-label="Hit modifier" data-strike="bonus" data-index="{{@index}}" min="-50" max="50" value="{{bonus}}">
 <input type="text" aria-label="Damage" data-strike="damage" data-index="{{@index}}" value="{{damage}}">
 <button type="button" title="Remove attack" data-cmd="monster" data-arg="remove" data-index="{{@index}}">×</button></div>
+<label>Initiative speed<input type="text" inputmode="numeric" maxlength="2" placeholder="Size default" data-strike="speed" data-index="{{@index}}" value="{{speed}}"></label>
 <div class="pair"><label>Damage / critical type<select data-index="{{@index}}" data-strike="criticalKind"><option value="">Manual</option>{{#each types}}<option {{#if selected}}selected{{/if}}>{{k}}</option>{{/each}}</select></label><label>Attack size<select data-index="{{@index}}" data-strike="criticalSize"><option value="">Manual</option>{{#each sizes}}<option {{#if selected}}selected{{/if}}>{{k}}</option>{{/each}}</select></label></div>
 <div class="monster-proc"><label>On hit<select data-index="{{@index}}" data-strike="effect"><option value="">None</option>{{#each choices}}<option value="{{k}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
 <label>Rounds<input type="number" min="0" max="9999" data-index="{{@index}}" data-strike="rounds" value="{{rounds}}"></label>
@@ -507,7 +511,7 @@
 <button type="button" data-magic="memorize" data-list="{{key}}" {{#if full}}disabled{{/if}}>Memorize</button></div>
 {{else}}<p>Learn a spell in the spellbook above.</p>{{/if}}{{/if}}
 {{#each prepared}}
-<div class="row"><span>{{name}} <small>{{components}}{{#if focus}} &middot; Concentration{{/if}}</small> <b>× {{qty}}</b>{{#if hint}}<br><small>{{hint}}</small>{{/if}}</span>
+<div class="row"><span>{{name}} {{#if position}}<button type="button" data-cmd="spellInfo" data-arg="{{id}}">Details</button>{{/if}} <small>{{components}}{{#if focus}} &middot; Concentration{{/if}}</small> <b>× {{qty}}</b>{{#if hint}}<br><small>{{hint}}</small>{{/if}}</span>
 {{#if @root.magic.open}}<button type="button" data-magic="unprepare" data-id="{{id}}" aria-label="Remove one {{name}}">−</button>
 {{else}}{{#if @root.scribe}}{{#if canScribe}}<button type="button" data-cmd="scribe" data-arg="{{id}}">Scribe Scroll</button>{{/if}}{{/if}}{{#if @root.play.gm}}<button type="button" data-magic="casting" data-id="{{id}}">V/S/M</button>{{/if}}{{#if counter}}<small>Cast on selected creatures in one area. Counterspell targets one caster.</small><button type="button" data-magic="counter" data-id="{{id}}">Counterspell</button>{{/if}}{{#if configurable}}<button type="button" data-magic="configure" data-id="{{id}}">Rule</button>{{/if}}{{#if area}}<button type="button" data-magic="area" data-id="{{id}}">Area</button>{{/if}}<button type="button" data-magic="cast" data-id="{{id}}">{{#if auto}}Cast{{else}}Resolve with GM{{/if}}</button>{{/if}}</div>
 {{/each}}
@@ -568,6 +572,7 @@
 <label>PHB equipment · cost · damage S/M and L+
 <select data-pick="gear">{{#each catalog}}<option value="{{index}}">{{label}}</option>{{/each}}</select></label>
 <button type="button" data-cmd="catalog">Add to inventory</button>
+<button type="button" data-cmd="equipmentPack">Equipment Compendium</button>
 <h2>Items and storage</h2>
 {{#if creation}}<button type="button" data-cmd="creation">Create Magic Item</button>{{/if}}
 {{#if brew}}<button type="button" data-cmd="brew">Brew Potion</button>{{/if}}

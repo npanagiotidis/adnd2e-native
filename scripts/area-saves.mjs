@@ -5,7 +5,7 @@ const path="flags."+ns+".areaSave";
 const esc=s=>foundry.utils.escapeHTML(String(s));
 const get=msg=>msg?.author?.isGM?msg.getFlag(ns,"areaSave"):null;
 const allowed=(actor,user)=>actor&&(user.isGM||actor.testUserPermission(user,"OWNER"));
-const restricted=row=>row?.raven||row?.illness?.kind==="ravenCurse";
+const restricted=row=>row?.deathOdor||row?.raven||row?.illness?.kind==="ravenCurse";
 const pending=(card,row)=>card&&!card.cancelled&&row?.state==="pending"&&(!restricted(row)||ravenEnabled());
 const submitting=new Set();
 export async function publishSaves(a,name,rows){
@@ -70,7 +70,7 @@ export async function receiveSave(msg,userId,apply){
  await tracked(b,[],card.name+" save",async()=>{
   const current=get(game.messages.get(id));
   if(!pending(current,current?.rows[i])||game.user!==game.users.activeGM||!allowed(b,msg.author))return;
-  const a=row.conditionRequest||row.raven||row.illness||row.trap?b:await fromUuid(card.caster);
+  const a=row.deathOdor||row.conditionRequest||row.raven||row.illness||row.trap?b:await fromUuid(card.caster);
   if(!a)throw Error("Caster missing. Resolve manually.");
   const total=natural+row.bonus,ok=natural===20||(natural!==1&&total>=row.target);
   const rows=current.rows.map(v=>({...v}));

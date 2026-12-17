@@ -1,6 +1,7 @@
+import {gearArt} from "./core-art.mjs";
 // PHB tables 44–46. Prices in copper per unit. Missile ranges in table units.
 export const catalog=[];
-const add=(name,type,price,weight,data)=>catalog.push({name,type,system:{price,weight,...data}});
+const add=(name,type,price,weight,data)=>catalog.push({name,type,img:gearArt[name],system:{price,weight,...data}});
 const rows=source=>source.trim().split("\n").map(line=>line.split("|"));
 for(const [name,stats,category="Melee",ammo="",ranges="",notes=""] of rows(`
 Arquebus|50000 10 M P 15 1d10 1d10|Other||1/3 5/15/21|GM approval. Resolve special rules manually.

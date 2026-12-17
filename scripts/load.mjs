@@ -1,3 +1,4 @@
+import {gearArt} from "./core-art.mjs";
 import {wearView} from "./durability.mjs";
 import {canActivate} from "./devices.mjs";
 import {lightKind,lampInUse,fuelMinutes} from "./lights.mjs";
@@ -12,7 +13,7 @@ export const containers=[
  ["Large chest",200,25,100],["Small chest",100,10,40],
  ["Large sack",20,.5,30],["Small sack",5,.1,15],
  ["Large saddle bags",400,8,30],["Small saddle bags",300,5,20]
-].map(([name,price,weight,capacity])=>({name,type:"equipment",system:{price,weight,capacity}}));
+].map(([name,price,weight,capacity])=>({name,type:"equipment",img:gearArt[name],system:{price,weight,capacity}}));
 
 // PHB Tables 47–48. Indexed by the unencumbered allowance from table 1.
 // Each row holds the four upper bounds and the step between movement columns.

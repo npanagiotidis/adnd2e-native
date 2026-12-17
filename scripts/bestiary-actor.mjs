@@ -1,3 +1,4 @@
+import {enrich} from "./raven-bestiary.mjs";
 import {progression} from "./core.mjs";
 import {hitDice} from "./monster.mjs";
 export const settings={core:"General AD&D","forgotten-realms":"Forgotten Realms",ravenloft:"Ravenloft"};
@@ -177,7 +178,7 @@ function describe(r){
  if(plain(defense))parts.push("Defenses: "+defense+".");
  return parts.join(" ")||r.name+" ("+settings[r.world]+"). See the linked entry for the individual profile.";
 }
-export function actorData(r){
+export function actorData(r,legacy=false){
  const {name,raw,src}=r;
  const [climate,frequency,organization,activity,diet,intelligence,treasure,alignment,appearing,armor,movementModes,hit,thaco,count,damage,specialAttacks,specialDefenses,mr,sizeDetail,moraleClass,xpText]=raw;
  const review=[];
@@ -205,6 +206,7 @@ export function actorData(r){
  ecology:[diet&&"Diet: "+diet,frequency&&"Frequency: "+frequency,climate&&"Range: "+climate].filter(Boolean).join(". "),
  resistance:Math.min(100,resistance),attacks:routine,xp:Math.max(0,xp??0),overrideXP:xp!=null,rollOnDrop:roll};
  special(r,training,monster);
+ if(!legacy&&r.world==="ravenloft")enrich(r,training,monster);
  const img=r.portrait?root+r.portrait:"icons/svg/mystery-man.svg";
  const texture=r.texture?root+r.texture:img;
  const width=({L:2,H:3,G:4})[size]??1;

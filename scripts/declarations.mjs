@@ -1,3 +1,5 @@
+import {readyPotion} from "./potions.mjs";
+import {consumeDeclaredPotion} from "./magic-items.mjs";
 import {eraseSpell,readingBlock,scrollSpell} from "./scrolls.mjs";
 import {mountId} from "./mounts.mjs";
 import {waterInitiative} from "./underwater.mjs";
@@ -8,7 +10,7 @@ import {checkCasting,castingBlock,requirements} from "./casting.mjs";
 import {special} from "./maneuvers.mjs";
 import {checkAid} from "./dying.mjs";
 import {ruleFor} from "./automation.mjs";
-import {naturalSpeed,sequence} from "./monster.mjs";
+import {naturalSpeed,sequence,routineChoice} from "./monster.mjs";
 import {immobile,afraid} from "./conditions.mjs";
 import {tracked,queue} from "./history.mjs";
 import {worn} from "./items.mjs";
@@ -48,6 +50,8 @@ export async function prepare(a,x,name){
  const s=state(game.combat);
  check(game.users.activeGM,"An active GM is required.");
  if(!s.open)return {...x,turnKey:s.key};
+ if(x.potion&&name==="Other"&&!x.id)return {name,potion:x.potion,declare:s.key,time:0};
+ if(x.stand&&name==="Other"&&!x.id)return {name,stand:true,declare:s.key,time:0,label:"Stand Up"};
  if(x.retreat&&name==="Other"&&["Flee","Withdraw"].includes(x.retreat))return {...x,declare:s.key,time:0,label:x.retreat};
  let time=0,label="";
  if(x.id||name==="Other"){
@@ -95,7 +99,8 @@ export function route(a,x,tokens,name,author,resolve){
  check(!unable(c),"Cannot act while surprised or retreating.");
  if(x.routine){
   check(name==="Attack"&&routineAllowed(a,author)&&tokens.length===1&&tokens[0].actor.uuid!==a.uuid&&!x.extra&&!x.charge&&!x.brace&&!x.pursuit,"GM: select one other token for the full attack.");
-  sequence(a);
+  if(x.attackRow!=null)check(gm()&&author===game.user.id,"GM only.");
+  routineChoice(a,x);
  }
  if(x.pursuit)check(name==="Attack"&&c&&!s.open&&game.users.get(author)?.isGM,"GM only during resolution.");
  if(x.charge||x.brace)check(name==="Attack"&&c&&s.open&&tokens.length===1&&!x.extra&&!a.system.training.bedDays,"Declare against one target before turns.");
@@ -110,8 +115,17 @@ export function route(a,x,tokens,name,author,resolve){
    check(!plan(c),"Already declared. Ask the GM to clear it first.");
    check(tokens.every(t=>(t.document??t).parent?.id===(b.scene??canvas.scene)?.id),"Target in another scene.");
    if(name==="First Aid")checkAid(a,tokens);
+   if(x.potion){
+    const item=a.items.get(x.potion);
+    check(name==="Other"&&!x.id&&!x.stand&&!x.retreat&&!tokens.length&&!afraid(a)&&readyPotion(item),"Select an available potion.");
+    x={name,potion:item.id,potionName:item.name,expected:item.system.charges,cost:item.system.chargeCost,declare:s.key,time:0,label:"Drink "+item.name};
+   }
+   if(x.stand){
+    check(name==="Other"&&!x.id&&!x.retreat&&a.statuses?.has("prone"),"Already standing or invalid action.");
+    x={name,stand:true,declare:s.key,time:0,label:"Stand Up"};
+   }
    const attack=name==="Attack",other=name==="Other";
-   check(!attack||tokens.length<=1,"Select at most one target.");
+   check(!attack||x.breath||tokens.length<=1,"Select at most one target.");
    check(!other||typeof x.label==="string"&&x.label.trim()&&x.label.length<=60,"Enter an action.");
    if(x.charge||x.brace){
     const w=a.system.training.transformed?null:worn(a,"weapon");
@@ -122,15 +136,15 @@ export function route(a,x,tokens,name,author,resolve){
     if(x.brace)check(w&&/spear|pike|halberd|glaive|ranseur|partisan|trident|polearm|bardiche|voulge|guisarme|bill-guisarme|spetum|fork/i.test(w.name),"Equip a suitable spear or polearm first.");
    }
    if(x.retreat)x={...x,time:0,label:x.retreat+" · MV "+movement(a,x.retreat)+(x.retreat==="Flee"?" · free rear attacks":"")};
-   const speed=move?move.speed:x.routine||x.breath?naturalSpeed(a):attack?Number(a.system.combat.weaponSpeed):x.time;
+   const speed=move?move.speed:x.routine?routineChoice(a,x).speed:x.breath?naturalSpeed(a):attack?Number(a.system.combat.weaponSpeed):x.time;
    check(Number.isInteger(speed)&&speed>=(other?-99:0)&&speed<=99,"Invalid speed or casting time.");
    const melee=attack&&!x.breath&&(x.routine||!x.projectile&&!x.enchanted&&!["Bow","Crossbow","Thrown","Sling"].includes(worn(a,"weapon")?.system.category||x.weapon));
    const water=waterInitiative(a,melee);
    const mod=speed+Number(a.system.combat.initiativeModifier)+water;
    check(Number.isInteger(mod),"Invalid initiative modifier.");
    const roll=await new Roll("1d10 + ("+mod+")").evaluate();
-   const label=x.scroll?"Scroll - "+name:x.breath?"Breath - "+breathPlan(a).shape:x.counter?"Counterspell":move?move.label:name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?"Full attack · "+sequence(a).length+" strikes":attack?(x.charge?(mountId(a)?"Mounted charge MV ":"Charge MV ")+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
-   const data={mount:x.charge?mountId(a):null,key:s.key,round:b.round,status:"pending",x,author,label,gear:x.breath?JSON.stringify(breathPlan(a)):x.routine?JSON.stringify(sequence(a)):attack?gear(a,x):null,
+   const label=x.scroll?"Scroll - "+name:x.breath?"Breath - "+breathPlan(a).shape:x.counter?"Counterspell":move?move.label:name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?routineChoice(a,x).label:attack?(x.charge?(mountId(a)?"Mounted charge MV ":"Charge MV ")+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(x.mode==="backstab"?"Backstab - ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
+   const data={stamp:foundry.utils.randomID?.(),mount:x.charge?mountId(a):null,key:s.key,round:b.round,status:"pending",x,author,label,gear:x.breath?JSON.stringify(breathPlan(a)):x.routine?JSON.stringify(sequence(a)):attack?gear(a,x):null,
     shieldId:move?.shield,targets:tokens.map(t=>[t.id,t.actor.uuid]),speed,mod,total:roll.total};
    await c.update({initiative:roll.total,[path]:JSON.stringify(data)},{turnEvents:false});
    return roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML("Initiative · "+label+(water?" - Underwater +4":"")),
@@ -169,6 +183,13 @@ export async function execute(b,resolve){
   check(t?.actor?.uuid===uuid,"Declared target changed or vanished.");
   return t.object??t;
  });
+ if(p.x.name==="Other"&&p.x.potion)return queue(async()=>{
+  if(!gm()||b!==game.combat||c!==b.combatant||state(b)?.key!==p.key||state(b).open||c.getFlag(ns,"plan")!==raw||c.defeated)return;
+  const user=game.users.get(p.author);
+  check(user&&a.testUserPermission(user,"OWNER")&&!immobile(a)&&!afraid(a)&&!unable(c),"Unable to drink the declared potion.");
+  await consumeDeclaredPotion(a.items.get(p.x.potion),user,p.x);
+  await c.update({[path]:JSON.stringify({...p,status:"done"})});
+ });
  return tracked(a,targets,p.label,async()=>{
   if(c!==b.combatant||state(b)?.key!==p.key||c.getFlag(ns,"plan")!==raw||c.defeated)return;
   const user=game.users.get(p.author);
@@ -178,13 +199,17 @@ export async function execute(b,resolve){
    if(reason){await interrupt(a);return ChatMessage.create({content:foundry.utils.escapeHTML(reason)})}
   }
   if(p.x.technique==="shield")check(worn(a,"shield")?.id===p.shieldId,"Restore the declared shield.");
-  check(!p.x.routine||naturalSpeed(a)===p.speed,"Restore declared size or clear this action.");
+  check(!p.x.routine||routineChoice(a,p.x).speed===p.speed,"Restore declared size or attack speed or clear this action.");
   if(p.x.charge&&p.mount!==undefined)check(p.mount===mountId(a),"Mount changed. Declare charge again.");
   check(p.gear===null||(p.x.breath?JSON.stringify(breathPlan(a)):p.x.routine?JSON.stringify(sequence(a)):gear(a,p.x))===p.gear,"Restore declared equipment or clear this action.");
   check(!immobile(a)&&(!afraid(a)||p.x.name==="Other"),"Unable to act. Clear or retry after recovery.");
   acting=c;
   try{
    if(p.x.brace&&!b.turns.some(t=>stance(t)==="Charge"&&plan(t)?.targets?.[0]?.[1]===a.uuid&&p.targets[0]?.[1]===t.actor?.uuid))await ChatMessage.create({content:foundry.utils.escapeHTML(a.name+" · Set vs charge: no matching charge.")});
+   else if(p.x.name==="Other"&&p.x.stand&&!p.x.id){
+    if(a.statuses?.has("prone"))await a.toggleStatusEffect("prone",{active:false});
+    await ChatMessage.create({content:foundry.utils.escapeHTML(a.name+" - Stand Up"),...(c.hidden?{whisper:[game.user.id]}:{})});
+   }
    else if(p.x.name==="Other"&&!p.x.id)await ChatMessage.create({content:foundry.utils.escapeHTML(a.name+" · "+p.label),...(c.hidden?{whisper:[game.user.id]}:{})});
    else await resolve(a,p.x,targets,p.author);
    await c.update({[path]:JSON.stringify({...p,status:"done"})});
@@ -246,6 +271,7 @@ export function register(dispatch,resolve){
    root?.append(el);return el;
   }
   const top=bar(html.querySelector(".combat-tracker-header"),s?(s.open?"Declare · Attack / Cast / Other":"Resolve · "+b.round):"");
+  button(top,"Battle (Shift+B)",()=>Hooks.callAll("adnd2eOpenBattle"));
   if(gm()){
    if(!s)button(top,"Open declarations",()=>{const data={};openRound(b,data);return b.update(data)});
    else if(s.open){button(top,"Surprise",()=>rollSurprise(b));button(top,"Begin turns",()=>begin(b,resolve))}
@@ -255,7 +281,7 @@ export function register(dispatch,resolve){
   for(const row of html.querySelectorAll("li[data-combatant-id]")){
    const c=b.combatants.get(row.dataset.combatantId);
    if(!c?.actor||!c.actor.isOwner||c.defeated)continue;
-   const p=plan(c),root=bar(row.querySelector(".token-name"),p?p.label+" · "+p.status+" · "+(s.open?p.total:c.initiative??"-"):"");
+   const p=plan(c),root=bar(row.querySelector(".token-name"),p?(p.delayed?"Delay - ":"")+p.label+" · "+p.status+" · "+(s.open?p.total:c.initiative??"-"):"");
    if(stance(c)&&(!p||!p.x.charge&&!p.x.retreat))root.prepend(stance(c)+" · ");
    if(gm())button(root,"Morale / Status",()=>manage(c));
    if(p){

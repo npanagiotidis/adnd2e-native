@@ -1,7 +1,7 @@
 import {editWards} from "./gear-wards.mjs";
 import {bonusSummary,editBonuses} from "./equip-bonuses.mjs";
-import {artRoot} from "./magic-art.mjs";
-import {planPotion,drink,registerPotions} from "./potions.mjs";
+import {managedArt,currentArt} from "./magic-art.mjs";
+import {readyPotion,planPotion,drink,registerPotions} from "./potions.mjs";
 import {spellScroll,chooseScroll} from "./scrolls.mjs";
 import {canActivate,chooseDevice,approveDevice,planDevice,activateDevice} from "./devices.mjs";
 import {queue} from "./queue.mjs";
@@ -112,7 +112,7 @@ export async function conceal(i,alias){
  alias=alias.trim();
  check(alias&&alias!==i.name&&alias.length<=100,"Choose a different public name.");
  const id=await recordMagic(i);
- await i.update({...(i.img?.startsWith(artRoot)?{img:"icons/svg/item-bag.svg"}:{}),name:alias,"system.equipBonuses":"","system.secretId":id,"system.identifyClues":"","system.power":"","system.notes":"","system.description":""});
+ await i.update({...(managedArt(i.img)?{img:"icons/svg/item-bag.svg"}:{}),name:alias,"system.equipBonuses":"","system.secretId":id,"system.identifyClues":"","system.power":"","system.notes":"","system.description":""});
 }
 export async function magicJournal(){
  check(active(),"Active GM required.");
@@ -127,7 +127,7 @@ export async function recordMagic(i,generated=false){
  const id=foundry.utils.randomID(),s=i.system;
 
  const hidden=generated?{charges:s.charges??0,chargeMax:s.chargeMax??0,chargeCost:s.chargeCost??1,cursed:!!s.cursed}:null;
- await j.setFlag(ns,"entry"+id,{hidden,equipBonuses:s.equipBonuses||"",img:i.img?.startsWith(artRoot)?i.img:"",name:i.name,power:s.power||"",notes:s.notes||"",description:s.description||""});
+ await j.setFlag(ns,"entry"+id,{hidden,equipBonuses:s.equipBonuses||"",img:managedArt(i.img)?i.img:"",name:i.name,power:s.power||"",notes:s.notes||"",description:s.description||""});
  check(j.getFlag(ns,"entry"+id)?.name===i.name,"Could not save this item.");
  return id;
 }
@@ -136,7 +136,7 @@ export async function generatedCopy({item,alias}){
  if(alias){
   const id=await recordMagic(copy,true);
   copy.name=alias;
-  if(copy.img?.startsWith(artRoot))delete copy.img;
+  if(managedArt(copy.img))delete copy.img;
   Object.assign(copy.system,{secretId:id,equipBonuses:"",power:"",charges:0,chargeMax:0,chargeCost:1,cursed:false,description:"",notes:""});
  }
  return copy;
@@ -146,7 +146,7 @@ export async function identifyItem(i){
  const r=secret(i);
  check(r?.name,"Missing GM record. Restore the original world journal.");
  const restored=r.hidden?{"system.charges":r.hidden.charges,"system.chargeMax":r.hidden.chargeMax,"system.chargeCost":r.hidden.chargeCost,"system.cursed":r.hidden.cursed}:{};
- await i.update({...restored,...(r.img?.startsWith(artRoot)?{img:r.img}:{}),name:r.name,"system.equipBonuses":r.equipBonuses||"","system.secretId":"","system.identifyClues":"","system.power":r.power,"system.notes":r.notes,"system.description":r.description});
+ await i.update({...restored,...(managedArt(r.img)?{img:currentArt(r.img)}:{}),name:r.name,"system.equipBonuses":r.equipBonuses||"","system.secretId":"","system.identifyClues":"","system.power":r.power,"system.notes":r.notes,"system.description":r.description});
  // Other copies in this world may still reference this record.
 }
 export async function configure(i,values){
@@ -169,7 +169,14 @@ async function setup(i){
  if(v)await queue(()=>configure(i,v));
 }
 export function spend(i,user,expected,req={},approved=null){
- return queue(async()=>{
+ return queue(()=>activate(i,user,expected,req,approved));
+}
+// Called inside the combat queue. Re-entering the same queue would stall the turn.
+export function consumeDeclaredPotion(i,user,x){
+ check(readyPotion(i)&&i.id===x.potion&&i.name===x.potionName&&i.system.chargeCost===x.cost,"Declared potion changed or unavailable.");
+ return activate(i,user,x.expected,{},null);
+}
+async function activate(i,user,expected,req,approved){
   check(active()&&eligible(i)&&i.actor?.items.get(i.id)===i&&(user.isGM||i.actor.testUserPermission(user,"OWNER")),"Item owner required.");
   const s=i.system;
   check(!spellScroll(i),"Choose a scroll spell first.");
@@ -207,7 +214,6 @@ export function spend(i,user,expected,req={},approved=null){
    return roll.toMessage({speaker:ChatMessage.getSpeaker({actor}),flavor:content});
   }
   await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:i.actor}),content});
- });
 }
 const studyItem=i=>eligible(i)&&concealed(i)&&!i.system.ground&&!i.system.bag&&i.system.quantity>0;
 const dialog=options=>foundry.applications.api.DialogV2.prompt({...options,rejectClose:false});

@@ -23,12 +23,12 @@ export function weaponType(weapon,ammo){
  }
  return "";
 }
-export function damageResult(b,amount,kind){
+export function damageResult(b,amount,kind,bluntMagic=false){
  const m=b?.type==="npc"&&!b.getFlag?.("adnd2e-native","partyVault")?b.system.monster:null;
  const keys=String(kind||"").split("/").filter(k=>Object.hasOwn(types,k));
  // Alternative weapon types use the most effective one, never cumulative multipliers.
  const {rates:gear}=protections(b);
- const effective=k=>Math.min(rate(m,k),gear[k]??Infinity);
+ const effective=k=>Math.min(bluntMagic&&k==='B'&&!m?.immuneB?100:rate(m,k),gear[k]??Infinity);
  const key=keys.reduce((best,k)=>!best||effective(k)>effective(best)?k:best,"");
  const percent=effective(key);
  return {label:types[key]||"Untyped",percent,points:Math.floor(Math.max(0,amount)*percent/100)};
@@ -65,9 +65,9 @@ export async function rollElements(a,dice,maximize=false){
  }
  return totals;
 }
-export async function dealWeapon(a,b,base,kind,extras,adjust){
- if(!Object.keys(extras).length){const points=await deal(a,b,base,kind,adjust);return {physical:points,total:points}}
- const rows=[[kind,base],...Object.entries(extras)].map(([key,value])=>({value,...damageResult(b,value,key)}));
+export async function dealWeapon(a,b,base,kind,extras,adjust,bluntMagic=false){
+ if(!bluntMagic&&!Object.keys(extras).length){const points=await deal(a,b,base,kind,adjust);return {physical:points,total:points}}
+ const rows=[[kind,base],...Object.entries(extras)].map(([key,value])=>({value,...damageResult(b,value,key,bluntMagic)}));
  const total=rows.reduce((n,r)=>n+r.points,0);
  const esc=v=>foundry.utils.escapeHTML(String(v));
  const content="<strong>"+esc(b.name)+"</strong><br>"+rows.map(r=>esc(r.label+" "+r.value+" x "+r.percent+"% = "+r.points)).join("<br>")+"<br><strong>Total damage "+total+"</strong>";

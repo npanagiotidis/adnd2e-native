@@ -41,10 +41,14 @@ export function bonuses(source,target,x,projectile){
 }
 export function initiatives(b){
  const charged=new Set(b.turns.filter(c=>!c.defeated&&stance(c)==="Charge").map(c=>plan(c)?.targets?.[0]?.[1]));
- return b.turns.map(c=>{
+ const order=b.turns.map(c=>{
   const p=plan(c);
   return {_id:c.id,initiative:!p||unable(c)||c.defeated?null:p.total-(charged.has(c.actor?.uuid)?2:0)};
  });
+ const held=order.filter((u,i)=>u.initiative!=null&&plan(b.turns[i])?.delayed).sort((a,b)=>a.initiative-b.initiative);
+ let last=Math.max(...order.filter(u=>u.initiative!=null).map(u=>u.initiative));
+ for(const u of held)u.initiative=++last;
+ return order;
 }
 export function surpriseResults(groups,rolls){
  const results=groups.map(({c,side,mod})=>{

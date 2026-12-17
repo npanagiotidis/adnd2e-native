@@ -1,3 +1,5 @@
+import {itemArt as catalogArt} from "./magic-art.mjs";
+import {gearArt} from "./core-art.mjs";
 import {classGroup,classLevel} from "./core.mjs";
 import {magicView} from "./magic.mjs";
 import {payment} from "./shops.mjs";
@@ -17,7 +19,7 @@ const parts={
  sun:["Sunstone shard",0.1],star:["Astral prism",0.1],storm:["Stormglass",0.1],
  winter:["Winterheart crystal",0.1],shade:["Dreamthorn",0.1],titan:["Titan seal",0.1]
 };
-export const supplies=Object.entries(parts).map(([id,[name,weight]])=>({name,type:"equipment",system:{kind:"enchant-"+id,quantity:1,weight,price:0}}));
+export const supplies=Object.entries(parts).map(([id,[name,weight]])=>({name,type:"equipment",img:gearArt[name],system:{kind:"enchant-"+id,quantity:1,weight,price:0}}));
 function formula(name,base,rare,spells,fee,days,charges=0,kind="wizard"){
  const required=kind==="wizard"?["Enchant an Item",...spells,...(charges?[]:["Permanency"])]:spells;
  return {name,base,rare,required,fee,days,charges,kind};
@@ -108,7 +110,7 @@ export async function createMagic(req,user){
   check(Number.isInteger(roll.total)&&roll.total>=1&&roll.total<=100,"Invalid creation roll.");
   const success=roll.total<=target,charges=success?r.charges:0;
   const name=success?r.name:"Cursed "+r.name;
-  const secretId=await recordMagic({type:"equipment",name,system:{charges,chargeMax:charges,chargeCost:1,cursed:!success,power:success?r.name:"Binding curse. GM resolves additional effects."}},true);
+  const secretId=await recordMagic({type:"equipment",name,img:catalogArt(r.name),system:{charges,chargeMax:charges,chargeCost:1,cursed:!success,power:success?r.name:"Binding curse. GM resolves additional effects."}},true);
   const data={type:"equipment",name:"Unidentified "+r.base,system:{quantity:1,weight:parts[r.base][1],secretId}};
   const patch=(list,n)=>list.map(e=>({_id:e.item.id,"system.quantity":e.old-n}));
   const matches=(e,n)=>a.items.get(e.item.id)===e.item&&e.item.system.quantity===e.old-n;

@@ -1,3 +1,4 @@
+import {gearArt} from "./core-art.mjs";
 import {bindLibrary} from "./magic-library.mjs";
 import {treasureHTML,bindTreasure} from "./treasure.mjs";
 import {domainHTML,bindDomains} from "./domains.mjs";
@@ -14,7 +15,7 @@ import {queue} from "./queue.mjs";
 import {grantXP} from "./careers.mjs";
 import {onGround} from "./load.mjs";
 
-export const dayRations={name:"Day Rations",type:"equipment",system:{quantity:1,kind:"day-ration",weight:1,price:0}};
+export const dayRations={img:gearArt["Day Rations"],name:"Day Rations",type:"equipment",system:{quantity:1,kind:"day-ration",weight:1,price:0}};
 export const restPatch=a=>({...restRecord(a),"system.training.used":[],"system.training.song":"","system.magic.open":true,"system.magic.rested":true});
 export function roster(actors,users){
  const members=new Map();
