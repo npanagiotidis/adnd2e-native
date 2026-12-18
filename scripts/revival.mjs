@@ -37,6 +37,7 @@ export async function planRevival(a,b,name,rank){
  assert(game.user.isGM,"An active GM is required for revival.");
  const t=b.system.training,full=name==="Resurrection",dead=deaths(b);
  assert(a.uuid!==b.uuid&&dead.length,"Target a dead creature. The GM can mark death in Combat.");
+ assert(!dead.some(e=>e.getFlag(ns,"cause")==="Finger of Death"),"Finger of Death prevents ordinary revival.");
  assert(!dead.some(e=>e.getFlag(ns,"cause")==="Death Spell"),"Death Spell prevents ordinary revival.");
  assert(!t.failedRevival,"A previous survival check failed. Divine intervention is required.");
  assert(t.creature!=="Undead","Resolve the undead state before revival.");

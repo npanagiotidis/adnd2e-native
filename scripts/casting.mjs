@@ -31,7 +31,7 @@ export async function configureCasting(s){
   }},rejectClose:false});
  if(chosen)await game.settings.set(ns,key,{...setting(),[s.id]:chosen});
 }
-function inSilence(a){
+export function inSilence(a){
  if(a.system.magic.silenced||a.effects.some(e=>e.active&&e.getFlag(ns,"kind")===silence))return true;
  if(!globalThis.canvas?.ready)return false;
  const t=a.token?.object??findMember(a)?.token?.object??a.getActiveTokens?.()?.[0];
@@ -42,7 +42,7 @@ function inSilence(a){
   Math.hypot(canvas.grid.measurePath([t.center,v.center]).distance,(t.document?.elevation??0)-(v.document?.elevation??0))*scale<=15.001);
 }
 export function castingBlock(a,req,name=""){
- for(const kind of ["Feeblemind","Insect Plague","Anti-Magic Shell","Tenser's Transformation"]){
+ for(const kind of ["Wind Walk","Feeblemind","Insect Plague","Anti-Magic Shell","Tenser's Transformation"]){
   if(a.effects?.some(e=>e.active&&!e.duration?.expired&&e.getFlag?.(ns,"kind")===kind))return kind+" prevents spellcasting.";
  }
  const water=waterBlock(a,name,req.components);
@@ -170,6 +170,10 @@ export async function expireSpells(){
    if(!expired(data))continue;
    await tracked(b,[],"Spell duration",async()=>{
     if(!b.effects.some(v=>v.id===e.id&&effectData(v)?.id===data.id)||!expired(data))return;
+    if(data.name==="Delayed Blast Fireball"&&e.getFlag(ns,"blastTargets")){
+     const {detonate}=await import("./play.mjs");
+     await detonate(b,e,data);
+    }
     await e.delete();
     if(data.focus){
      const caster=await fromUuid(data.caster);

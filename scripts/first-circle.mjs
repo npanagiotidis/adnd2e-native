@@ -1,3 +1,4 @@
+import {installSeventh} from "./seventh-circle.mjs";
 import {installSixth} from "./sixth-circle.mjs";
 import {installFifth} from "./fifth-circle.mjs";
 import {installFourth} from "./fourth-circle.mjs";
@@ -16,6 +17,7 @@ function preset(level,kind,name,scope,note,base=0,per=0,options={}){
   category:"spell",save:"",mod:0,cap:0,time:/^\d+$/.test(time)?Number(time):0,casting:time,
   unit:1,base,per,note,...options}));
 }
+installSeventh(preset.bind(null,7));
 installSixth(preset.bind(null,6));
 installFifth(preset.bind(null,5));
 installFourth(preset.bind(null,4));

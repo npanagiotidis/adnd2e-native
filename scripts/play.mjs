@@ -1,9 +1,11 @@
+import {prepareSeventh,prismRay} from "./seventh-circle.mjs";
+import {inSilence} from "./casting.mjs";
 import {prepareSixth,deathPlan} from "./sixth-circle.mjs";
 import {prepareFifth,arrival,cloudBand} from "./fifth-circle.mjs";
 import {fourthEffect,confusionAction} from "./fourth-circle.mjs";
 import {fireBonus} from "./third-circle.mjs";
 import {checkSecond,secondTarget,choices,strengthDie,warded,pulseDice} from "./second-circle.mjs";
-import {checkFirst,colorResult,needsFirstSave} from "./first-circle.mjs";
+import {firstRule,checkFirst,colorResult,needsFirstSave} from "./first-circle.mjs";
 import {logEvent} from "./combat-log.mjs";
 import {resolveOdor} from "./raven-encounters.mjs";
 import {protectedBy} from "./gear-wards.mjs";
@@ -40,7 +42,7 @@ import {checkAid,firstAid,aidAction,bleedRound,isDead,reconcileHP} from "./dying
 import {markDeath,revivals,lifeView,lifeAction,planRevival,revive} from "./revival.mjs";
 import {castDefense,defenseView,shielded,magicImpact,imageTarget} from "./defenses.mjs";
 import {prepare,route,interrupt,register} from "./declarations.mjs";
-import {tracked} from "./history.mjs";
+import {tracked,includeActor} from "./history.mjs";
 import {attack} from "./attack.mjs";
 import {shockChance} from "./spells.mjs";
 import {areas,attackLimit,holdPenalty} from "./spells.mjs";
@@ -487,6 +489,7 @@ export async function resolve(a,x,tokens,author=game.user.id){
   }
   prepareFifth(custom,targets,rank);
   prepareSixth(custom,targets,rank);
+  prepareSeventh(custom,targets,rank,a);
  }
  const underwaterBlock=waterBlock(a,name,"",custom?.mode==="damage"?custom.damageType:areaRule?.element);
  requireThat(!underwaterBlock,underwaterBlock);
@@ -509,7 +512,13 @@ export async function resolve(a,x,tokens,author=game.user.id){
  if(custom?.second==="Stone to Flesh")requireThat(!isDead(b)&&affected(b,"petrified").length,"Target a petrified creature.");
  if(custom?.second==="Tenser's Transformation")requireThat(a.system.resources.hitPoints.value>0,"Set current HP first.");
  if(custom?.second==="Heroes' Feast")requireThat(targets.every(v=>!isDead(v)&&!undead(v)&&v.system.resources.hitPoints.max>0),"Choose living participants with HP.");
+ if(custom?.second==="Prismatic Spray")requireThat(susceptible.every(v=>["rod","petrification","paralyzation"].every(k=>v.system.combat.saves[k]>0)),"Set wand, petrification and poison saves first.");
+ if(["Finger of Death","Sunray","Prismatic Spray"].includes(custom?.second))requireThat(susceptible.every(v=>v.system.resources.hitPoints.max>0),"Set maximum HP first.");
+ if(custom?.second==="Regenerate")requireThat(!isDead(b)&&!undead(b),"Select a living recipient.");
  const checks={
+  "Holy Word":"Confirm enemies and alignment. Below 4 HD the result is death without a save.",
+  "Finger of Death":"Failed save causes death without ordinary revival. Successful save deals 2d8+1.",
+  "Prismatic Spray":"Check the cone. Green can kill and blue can petrify.",
   "Death Spell":"Exclude lycanthropes, extraplanar creatures and other exceptions. Death prevents ordinary revival.",
   Disintegrate:"A failed save marks this creature dead. GM handles remains.",
   "Stone to Flesh":"Failed System Shock means death.",
@@ -553,7 +562,9 @@ export async function resolve(a,x,tokens,author=game.user.id){
   await a.update({"system.magic.prepared":copies});
   await say(a,name+" · "+copies.filter(id=>id===x.id).length+" remaining");
   await breakFocus(a,"Ended by new spell");
-  if(verbal&&await dice(a,"1d100","Deafness · failure ≤ 20")<=20)return say(a,"Spell failed");
+  const holyDeaf=active(a,"deaf")?.getFlag(ns,"holyWord");
+  if(holyDeaf&&await dice(a,"1d100","Holy Word - spell failure 50%")<=50)return say(a,"Spell failed");
+  if(verbal&&!holyDeaf&&await dice(a,"1d100","Deafness · failure ≤ 20")<=20)return say(a,"Spell failed");
   if(action.kind==="priest"&&!has(a,"Paladin")){
    const fail=wisdom(stat(a,"wisdom")).fail;
    if(fail&&await dice(a,"1d100","Spell failure ≤ "+fail)<=fail)return say(a,"Spell failed");
@@ -635,6 +646,18 @@ export async function resolve(a,x,tokens,author=game.user.id){
   targets.splice(0,targets.length,...sighted.slice(0,limit));
   if(!targets.length)return say(a,"Color Spray - no sighted targets.");
  }
+ if(custom?.second==="Delayed Blast Fireball"&&custom.delay){
+  await managedGrant(grant,action.cast)(a,a,"blast-"+action.cast.id,name,[],custom.delay,"icons/svg/fire.svg",[],{blastTargets:targets.map(v=>v.uuid)});
+  return say(a,name+" - detonation in "+custom.delay+" rounds. GM reviews occupants at detonation.");
+ }
+ if(custom?.second==="Control Undead")targets.splice(await dice(a,"1d6","Control Undead - targets"));
+ if(custom?.second==="Vision"||custom?.second==="Spell Turning"){
+  const vision=name==="Vision",roll=await new Roll(vision?"2d6":"1d4+6").evaluate();
+  const result=vision?(roll.total<=6?"Service demanded":roll.total<=9?"Minor vision":"Vision granted"):"Spell levels available. GM tracks use.";
+  await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:name+" - "+result},{messageMode:"blindroll"});
+  if(vision)return;
+ }
+
  if(deaths){
   const selected=deaths.select(await dice(a,deaths.formula,name+" - capacity"));
   targets.splice(0,targets.length,...selected);
@@ -648,9 +671,14 @@ export async function resolve(a,x,tokens,author=game.user.id){
  }
  if(custom?.second==="Flaming Sphere")await managedGrant(grant,action.cast)(a,a,name,name,[],custom.rounds);
  if(custom?.durationDie)custom.rounds+=(custom.durationScale??1)*await dice(a,custom.durationDie,name+" - duration");
+ if(custom?.second==="Sunray"){
+  if(targets.some(undead))custom.sunDamage=await dice(a,custom.variant==="Nearby undead"?"3d6":"8d6",name);
+  await managedGrant(grant,action.cast)(a,a,name,name,[],custom.rounds);
+  await say(a,"Sunray - first beam. GM tracks "+(custom.rounds-1)+" remaining rounds.");
+ }
  if(custom?.divide)custom.rounds=Math.max(1,Math.floor(custom.rounds/targets.length));
  if(["Confusion","Chaos","Hold Plant"].includes(custom?.second)){
-  const limit=await dice(a,"1d4",name+" - maximum targets")+(name==="Hold Plant"?0:rank);
+  const limit=await dice(a,"1d4",name+" - maximum targets")+(name==="Hold Plant"?0:custom.priestConfusion?Math.floor(rank/2):rank);
   if(targets.length>limit)targets.length=limit;
   custom.count=targets.length;
  }
@@ -735,14 +763,28 @@ async function effect(a,b,action,x,custom,area,missiles,requests){
  }
  const interactive=requests&&game.user.isGM&&b.hasPlayerOwner&&saveStats&&
   (charm||name==="Blindness"||name==="Deafness"||area!=null||custom?.save||["Silence, 15' Radius","Glitterdust","Hold Monster","Hold Person","Fear","Slow"].includes(name));
- const ask=interactive?async(actor,category,mod)=>{
+ const ask=interactive?async(actor,category,mod,customRule=custom)=>{
+  const custom=customRule;
   const {target,bonus}=saveStats(actor,category,mod);
   requireThat(Number.isFinite(bonus)&&target>0,"Invalid saving throw.");
-  const damage=area??(custom?.mode==="damage"?custom.rolled:null)??null;
-  requests.push({state:"pending",uuid:actor.uuid,name:actor.name,category,target,bonus,damage,charm,risk:custom?.first||custom?.second?custom.result?.condition??custom.note:null,half:area!=null||custom?.save==="half",
+  const sun=custom?.second==="Sunray"&&undead(actor);
+  const damage=area??(sun?custom.sunDamage:custom?.mode==="damage"?custom.rolled:null)??null;
+  requests.push({state:"pending",uuid:actor.uuid,name:actor.name,category,target,bonus,damage,charm,risk:custom?.first||custom?.second?custom.result?.condition??custom.note:null,half:area!=null||custom?.save==="half"||sun&&custom.variant!=="Nearby undead",
    damageType:area!=null?areas[name].element:custom?.damageType||"magic",cast:action.cast??null,rank,dust:action.dust??null,blind:action.blind??null,custom:custom??null,area:area??null});
   return null;
  }:save;
+ if(custom?.second==="Prismatic Spray"){
+  if(hd(b)<8&&!immune(b,"blind"))await managedGrant(grant,action.cast)(a,b,"blind",name,[override("token.sight.enabled",false),add("training.attack",-4)],await dice(b,"2d4",name+" - blindness"));
+  const first=await dice(a,"1d8",name+" - "+b.name);
+  const rays=first===8?[await dice(a,"1d7",name),await dice(a,"1d7",name)]:[first];
+  for(const n of rays){
+   const ray={...custom,...prismRay(n)};
+   if(n===4&&immune(b,"poisoned","magical")||n===5&&immune(b,"petrified","magical")){await say(b,"Immune - "+ray.note);continue}
+   await say(a,b.name+" - "+ray.note);
+   await finishEffect(a,b,action,x,ray,null,0,false,0,guard,(v,k,m)=>ask(v,k,m,ray),false);
+  }
+  return;
+ }
  return finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,guard,ask,false);
 }
 async function injurySave(a,b,r){
@@ -874,7 +916,7 @@ export async function applyPlayerSave(a,b,name,row,ok){
  if(row.cast?.focus&&a.system.magic.focus!==row.cast.id){await say(b,name+" - concentration already ended");return}
  const amount=await finishEffect(a,b,{name,rank,blind,dust,cast:row.cast},{},custom,area,0,!!row.charm,0,0,async()=>ok,true);
  // A condition can return a ChatMessage. Only damage belongs on the save card.
- if((area!=null||custom?.mode==="damage")&&Number.isFinite(amount))return amount;
+ if(Number.isFinite(amount)&&(area!=null||custom?.mode==="damage"||custom?.ray===4||["Finger of Death","Sunray"].includes(custom?.second)))return amount;
 }
 async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,guard,save,resuming){
  const {name,rank}=action;
@@ -1152,6 +1194,20 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
  if(r.save){
   const success=await save(b,r.category,r.mod+(name==="Detect Lie"?0:guard));
   if(success==null)return;
+  if(name==="Finger of Death"||r.ray===4){
+   if(isDead(b))return report("Already dead.");
+   if(!success){
+    await markDeath(b,grant,false,name);
+    return report("Dead.");
+   }
+   const amount=r.ray===4?20:await dice(b,"2d8+1","Finger of Death - saved");
+   return deal(a,b,amount,r.ray===4?"poison":"magic",adjust);
+  }
+  if(name==="Sunray"){
+   if(!success&&r.variant!=="Nearby undead"&&!immune(b,"blind"))await mark("blind",[override("token.sight.enabled",false),add("training.attack",-4)],await dice(b,r.variant==="Direct with infravision"?"2d4":"1d3","Sunray - blindness"));
+   if(undead(b))return deal(a,b,success?(r.variant==="Nearby undead"?0:Math.floor(r.sunDamage/2)):r.sunDamage,"magic",adjust);
+   return report(success?"Saved.":"GM checks sunlight vulnerability.");
+  }
   if(success&&r.save==="negate")return report("Saved. No effect.");
   r.failed=!success;
   if(success&&r.save==="half")r.rolled=Math.floor(r.rolled/2);
@@ -1163,6 +1219,16 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
    await report((r.rounds-1)+" additional acid damage rounds unless neutralized.");
   }
   return points;
+ }
+ if(name==="Holy Word"){
+  if(a.uuid===b.uuid||isDead(b)||affected(b,"deaf").length||inSilence(b))return report("Unaffected. Check extraplanar banishment separately.");
+  const level=hd(b);
+  if(level<4){await markDeath(b,grant,false,name);return report("Dead.")}
+  const kind=level<8?"paralyzed":level<12?"Slow":"deaf";
+  if(immune(b,kind,"magical"))return report("Immune.");
+  const duration=(level<8?10:1)*await dice(b,kind==="Slow"?"2d4":"1d4",name);
+  await mark(kind,level<8?[]:[add("training.attack",level<12?-4:-2)],duration,{holyWord:true});
+  return report(kind+" for "+duration+" rounds. GM checks movement, attack timing and planar banishment.");
  }
  if(name==="Death Spell"||name==="Disintegrate"){
   if(isDead(b))return report("Already dead.");
@@ -1212,6 +1278,19 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
   extra.firePool=12*rank;
   note="Normal fires ignored. Absorbs "+extra.firePool+" points of magical fire.";
  }
+ if(r.ray===5)kind="petrified";
+ if(r.ray===6)kind="Insanity";
+ if(r.ray===7)return report("GM transfers the target to another plane.");
+ if(name==="Symbol"){
+  kind="Symbol - "+r.variant;
+  if(r.variant==="Hopelessness"&&active(b,"Heroes' Feast"))return report("Immune.");
+  rounds=10*await dice(b,{Pain:"2d10",Hopelessness:"3d4",Persuasion:"1d20"}[r.variant],kind);
+  if(r.variant==="Pain")changes.push(add("training.attack",-4),add("abilities.dexterity.temporary",-2));
+  note=r.variant+". "+note;
+ }
+ if(name==="Mass Invisibility")kind="Invisibility";
+ if(name==="Sequester")kind="unconscious";
+ if(name==="Creeping Doom")note=100*await dice(a,"1d6+4",name)+" insects. "+note;
  if(name==="Spell Immunity"){
   extra.spellName=r.variant;
   note="Protected against "+r.variant+".";
@@ -1349,7 +1428,7 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
   extra.pulse=0;
   note="Metal warms. Damage in rounds 2 through 6. Remove the effect if contact ends.";
  }
- const status={sleep:"sleep",frightened:"fear","Improved Invisibility":"invisible",paralyzed:"paralysis",charm:"charmed",Invisibility:"invisible"}[kind];
+ const status={petrified:"petrified",sleep:"sleep",frightened:"fear","Improved Invisibility":"invisible",paralyzed:"paralysis",charm:"charmed",Invisibility:"invisible"}[kind];
  if(status)await grantSpell(a,b,kind,name+" - "+a.name,changes,rounds,"icons/svg/aura.svg",[status],extra);
  else await mark(kind,changes,rounds,extra);
  return report((rounds?rounds+" rounds. ":"")+note);
@@ -1411,4 +1490,28 @@ export async function advanceSpellDamage(b,e,cast){
    await e.setFlag(ns,"pulse",step);
   }
  });
+}
+
+// Expiry runs in the GM's tracked transaction. Recheck occupancy before rolling.
+export async function detonate(a,e,cast){
+ const ids=e.getFlag(ns,"blastTargets");
+ if(!game.user.isGM||!Array.isArray(ids)||cast.caster!==a.uuid)return;
+ const original=(await Promise.all(ids.slice(0,100).map(id=>fromUuid(id)))).filter(v=>v?.documentName==="Actor");
+ const pool=[...new Map([...original,...Array.from(game.user.targets??[],t=>t.actor).filter(Boolean)].map(v=>[v.uuid,v])).values()];
+ const selected=await foundry.applications.api.DialogV2.prompt({
+  window:{title:"Delayed Blast Fireball - detonation"},
+  content:"<p>Check occupants within 20 ft. Original targets are checked. GM targets are also listed.</p>"+pool.map((v,i)=>'<label style="display:block"><input type="checkbox" name="victim" value="'+i+'" '+(original.includes(v)?"checked":"")+'> '+esc(v.name)+'</label>').join(""),
+  ok:{label:"Detonate",callback:(_,btn)=>Array.from(btn.form.querySelectorAll("input:checked"),el=>pool[el.value])},rejectClose:false
+ });
+ if(!selected?.length)return say(a,"Delayed Blast Fireball - no targets confirmed. GM resolves manually if needed.");
+ const rank=cast.rank,name=cast.name,requests=[],action={name,rank,cast,kind:"wizard",level:7};
+ const custom=compileRule(firstRule("wizard.7.delayed-blast-fireball"),rank);
+ custom.rolled=await dice(a,custom.value,name);
+ try{
+  for(const b of selected){
+   if(!pool.includes(b)||!(b.system.resources.hitPoints.max>0&&b.system.combat.saves.spell>0)){await say(a,"Check missing HP or save. GM resolves manually.");continue}
+   includeActor(b);
+   await effect(a,b,action,{},custom,null,0,requests);
+  }
+ }finally{await publishSaves(a,name,requests)}
 }

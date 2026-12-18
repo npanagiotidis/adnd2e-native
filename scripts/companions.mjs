@@ -9,7 +9,7 @@ const roster=()=>{const r=game.settings?.get?.(ns,key);return Array.isArray(r)?r
 const save=rows=>game.settings.set(ns,key,rows);
 const find=id=>roster().find(r=>r.id===id);
 export function summonKind(name){
- if(["Conjure Elemental","Conjure Animals","Conjure Fire Elemental"].includes(name))return "summon";
+ if(["Conjure Elemental","Conjure Animals","Conjure Fire Elemental","Conjure Earth Elemental"].includes(name))return "summon";
  if(name==="Animate Dead")return "undead";
  if(name==="Find Familiar")return "familiar";
  if(/^(Monster Summoning (I|II|III|IV|V|VI|VII)|Animal Summoning (I|II|III)|Summon Shadow|Summon Swarm|Summon Insects)$/.test(name))return "summon";
@@ -73,7 +73,7 @@ export async function planCompanion(a,kind,title=labels[kind],rank=1,tradition="
  check(choices.length,kind==="undead"?"Import a skeleton or zombie NPC marked Undead with HP first.":"Create or import a living NPC with HP into Actors first.");
  const options=choices.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+' (HD '+esc(b.system.training.hd)+')</option>').join("");
  const combat=game.combat?.started&&game.combat.scene?.id===src.parent.id?game.combat:null;
- const animals=title==="Conjure Animals",elemental=["Conjure Elemental","Conjure Fire Elemental"].includes(title);
+ const animals=title==="Conjure Animals",elemental=["Conjure Elemental","Conjure Fire Elemental","Conjure Earth Elemental"].includes(title);
  const duration=animals?(tradition==="wizard"?rank:2*rank):elemental?10*rank:0;
  const html=(animals?'<p>Choose mammals within '+rank+' HD. Only check random if the GM determined the type randomly.</p><label><input type="checkbox" name="randomType"> Random type (double HD budget)</label>':'')+(elemental?'<p>GM selects one elemental. Check concentration and control. Duration '+10*rank+' rounds.</p>':'')+'<p>'+esc(a.name)+' &middot; '+esc(title)+'</p><label>World NPC<select name="npc">'+options+'</select></label>'+
  '<label>Custom name<input name="nickname" maxlength="60"></label>'+

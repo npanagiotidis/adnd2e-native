@@ -93,6 +93,7 @@ export async function configureRule(entry,rank,manual=false){
 
 export const stunDice=hp=>hp<=0||hp>90?null:hp<=30?"4d4":hp<=60?"2d4":"1d4";
 export const areaShapes={
+ "Delayed Blast Fireball":["circle",20],"Reverse Gravity":["square",30],"Prismatic Spray":["spray",70,15],Confusion:["square",40],Sunray:["circle",5],"Holy Word":["aura",30],
  Chaos:["square",40],"Animal Growth":["square",20],"Insect Plague":["circle",90],Cloudkill:["line",20,40],
  "Produce Fire":["square",12],"Hold Plant":["square",40],Emotion:["square",20],Fumble:["square",30],"Fire Charm":["circle",15],
  "Call Lightning":["circle",10],"Invisibility, 10' Radius":["circle",10],"Protection From Evil, 10' Radius":["circle",10],
@@ -110,6 +111,7 @@ export function contains(shape,origin,aim,point,length,width){
  const dx=aim.x-origin.x,dy=aim.y-origin.y,n=Math.hypot(dx,dy);
  check(n>0,"Aim at a different token.");
  const forward=(x*dx+y*dy)/n,side=Math.abs(y*dx-x*dy)/n;
+ if(shape==="spray")return forward>0&&forward<=length&&side<=width*(1+2*forward/length)/6;
  if(shape==="wedge")return forward>0&&forward<=length&&side<=width*(0.25+0.75*forward/length)/2;
  if(shape==="fan")return forward>=0&&Math.hypot(x,y)<=length&&Math.atan2(side,forward)<=Math.PI/3;
  return forward>0&&forward<=length&&side<=(shape==="cone"?forward/length:1)*width/2;
@@ -117,7 +119,7 @@ export function contains(shape,origin,aim,point,length,width){
 export async function areaTargets(a,name,rank,template=null){
  check(canvas.ready&&canvas.scene,"Open a scene first.");
  const anchors=[...game.user.targets];
- const aura=template?.[0]==="aura";
+ const aura=(template??areaShapes[name])?.[0]==="aura";
  check(aura||anchors.length===1,"Target one token as the center or aiming direction first.");
  const aim=anchors[0],scene=canvas.scene;
  const [shape,size,span]=template??(conductive(a,name)?areaShapes.Fireball:areaShapes[name]);

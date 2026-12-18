@@ -1,3 +1,4 @@
+import {seventhChoices} from "./seventh-circle.mjs";
 import {sixthChoices} from "./sixth-circle.mjs";
 import {fifthChoices,fifthTarget} from "./fifth-circle.mjs";
 import {spellOptions} from "./fourth-circle.mjs";
@@ -68,7 +69,7 @@ export function installSecond(add){
 }
 
 export const choices={
- ...fifthChoices,...sixthChoices,
+ ...seventhChoices,...fifthChoices,...sixthChoices,
  "Spell Immunity":spellOptions,
  "Fire Shield":["Warm","Chill"],
  Emotion:["Courage","Fear","Friendship","Happiness","Hate","Hope","Hopelessness","Sadness"],
@@ -94,6 +95,7 @@ export function secondTarget(r,b,count){
  const name=r.second,int=score(b,"intelligence"),id=b.system.identity,hd=b.system.training.hd||id.level;
  const rule={...r};
  if(name==="Hold Animal"||name==="Hold Plant")rule.mod+=[0,-4,-2,-1,0][count];
+ if(name==="Control Undead"&&hd<=3)rule.save="";
  if(name==="Hold Undead"&&/\b(skeletons?|zombies?|ghouls?)\b/i.test(b.name))rule.save="";
  if(name==="Mass Suggestion")rule.mod-=count===1?4:1;
  if(name==="Eyebite"){
