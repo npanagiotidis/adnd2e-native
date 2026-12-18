@@ -92,7 +92,7 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const load=a.system.combat.loadHit??0;
  const fatigue=marchPenalty(a);
  const mounted=mountedAttack(a,target,projectile);
- const extra=(fourthEffect(b,"Improved Invisibility")?-4:0)+Number(!!resolved?.shillelagh)+mounted.hit+(water?.hit??0)+fatigue+field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)+(resolved?.ammo?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
+ const extra=(fourthEffect(b,"Improved Invisibility")&&!fourthEffect(a,"True Seeing")?-4:0)+Number(!!resolved?.shillelagh)+mounted.hit+(water?.hit??0)+fatigue+field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)+(resolved?.ammo?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
  const roll=await new Roll("1d20 + ("+(x.bonus+extra)+")").evaluate();
  const natural=roll.dice[0].total,needed=a.system.combat.thac0-ac;
  const critical=criticalHit(natural,roll.total,needed);
@@ -141,7 +141,7 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const {points,extras}=await weaponDamage(a,x.mode,{name:naturalName||"Attack",system:{damageRoll:damage,damageBonus:0}},protection.reduce,{...x,elementDice,splitDamage:true,critical:damageMode,naturalStrike:!!naturalName,chargeDouble:!!x.brace||!!x.charge&&/lance/i.test(gear?.name??"")},context.item);
  if(!b||b.system.resources.hitPoints.max<=0)return ChatMessage.create({speaker,content:"Damage rolled only · select a target with maximum HP to apply automatically."});
  const bluntMagic=kind.split("/").includes("B")&&Math.max(sourceWeapon?.magicBonus||0,resolved?.ammo?.system?.magicBonus||0)>0&&b.flags?.["adnd2e-native"]?.bestiaryId==="straskel-0-0"&&b.system.monster?.damageRates?.B===50;
- const {physical:applied,total}=await dealWeapon(a,b,points,kind,extras,adjust,bluntMagic);
+ const {physical:applied,total}=await dealWeapon(a,b,fourthEffect(a,"Animal Growth")?points*2:points,kind,extras,adjust,bluntMagic);
  if(!total)return;
  const shield=!projectile&&fourthEffect(b,"Fire Shield");
  if(shield&&a.system.resources.hitPoints.max>0){

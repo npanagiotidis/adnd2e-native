@@ -26,6 +26,7 @@ export function immunityReason(a,b,spell,custom){
  const immunity=fourthEffect(b,"Spell Immunity")?.getFlag("adnd2e-native","spellName");
  if(immunity&&level>0&&level<=4&&matches([key(immunity)]))return "Spell Immunity";
  if(level>0&&level<=3&&a!==b&&name!=="dispel magic"&&fourthEffect(b,"Minor Globe of Invulnerability"))return "Minor Globe of Invulnerability";
+ if(name==="cloudkill"&&(t.creature==="Undead"||immune(b,"poisoned","magical")||b.system.monster?.damageRates?.poison===0))return "poison immunity";
  if(matches(["hold person","hold monster","hold animal","hold plant","hold undead","slow"])&&protectedBy(b,"free"))return "Free Action";
  if(matches(["esp","detect lie","know alignment"])&&protectedBy(b,"mind"))return "Mind Shielding";
  const names=String(t.spellImmunities??"").split(/[;\r\n]+/).map(key);

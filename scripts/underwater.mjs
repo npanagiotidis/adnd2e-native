@@ -9,7 +9,7 @@ export function waterProfile(v={}){
  return {depth,waterLight:light,salt:!!v.salt,dim:!!v.dim,night:!!v.night,murk:!!v.murk,
   aquatic:!!v.aquatic,free:!!v.free,breathing:!!v.breathing};
 }
-export const breathesWater=a=>!!flag(a,"Water Breathing")||potionActive(a,"Water Breathing")||protectedBy(a,"water");
+export const breathesWater=a=>!!flag(a,"Airy Water")||!!flag(a,"Water Breathing")||potionActive(a,"Water Breathing")||protectedBy(a,"water");
 export function submerged(a){
  const data=flag(a,"hazard-water")?.getFlag(ns,"water")??
   (flag(a,"hazard-air")?.getFlag(ns,"exposure")?.label==="Underwater"?waterProfile():null);

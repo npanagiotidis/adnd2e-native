@@ -1,3 +1,4 @@
+import {fifthChoices,fifthTarget} from "./fifth-circle.mjs";
 import {spellOptions} from "./fourth-circle.mjs";
 import {classGroup} from "./core.mjs";
 import {score,wisdom} from "./abilities.mjs";
@@ -66,6 +67,7 @@ export function installSecond(add){
 }
 
 export const choices={
+ ...fifthChoices,
  "Spell Immunity":spellOptions,
  "Fire Shield":["Warm","Chill"],
  Emotion:["Courage","Fear","Friendship","Happiness","Hate","Hope","Hopelessness","Sadness"],
@@ -101,12 +103,12 @@ export function secondTarget(r,b,count){
   if(!/elf/i.test(id.race)&&!id.className.split("/").some(c=>classGroup(c)==="priest"))rule.save="";
  }
  if(name==="Forget"||name==="Irritation")rule.mod+=count===1?(name==="Forget"?-2:-3):count===2?-1:0;
- if(["Forget","Confusion","Emotion","Fire Charm"].includes(name))rule.mod+=wisdom(score(b,"wisdom")).mind;
+ if(["Forget","Confusion","Chaos","Domination","Emotion","Fire Charm"].includes(name))rule.mod+=wisdom(score(b,"wisdom")).mind;
  if(name.startsWith("Tasha")){
   if(int<=4)return null;
   rule.mod+=int<=7?-6:int<=12?-4:int<=14?-2:0;
  }
- return rule;
+ return fifthTarget(rule,b,int,hd);
 }
 export function strengthDie(b){
  const groups=b.system.identity.className.split("/").map(classGroup);

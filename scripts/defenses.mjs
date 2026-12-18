@@ -34,7 +34,7 @@ async function spend(actor,key,n){
  return true;
 }
 export async function imageTarget(b,hit,attacker){
- if(attacker&&intelligence(score(attacker,"intelligence")).illusion>=2)return false;
+ if(attacker&&(active(attacker,"True Seeing")||intelligence(score(attacker,"intelligence")).illusion>=2))return false;
  const count=remaining(b,mirror);
  if(!count)return false;
  const r=await new Roll("1d"+(count+1)).evaluate();
