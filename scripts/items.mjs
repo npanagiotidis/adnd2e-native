@@ -76,6 +76,12 @@ export function profile(a,weapon,target){
  if(s.ammo&&!ammo?.system.ammo.split(" ").includes(s.ammo))throw Error("Equip compatible ammunition for "+weapon.name);
  const dice=ammo?.system??s;
  const large=["L","H","G"].includes(target?.system.training.size);
+ const effect=kind=>a.effects?.find(e=>e.active&&e.getFlag?.("adnd2e-native","kind")===kind);
+ const club=weapon.id&&effect("Shillelagh")?.getFlag("adnd2e-native","weaponId")===weapon.id;
+ const stones=ammo?.id&&effect("Magical Stone");
+ if(club)return {damage:large?"1d4+1":"2d4",ammo,large,shillelagh:true};
+ if(stones&&stones.getFlag("adnd2e-native","ammoId")===ammo.id&&stones.getFlag("adnd2e-native","remaining")>0)
+  return {damage:target?.system.training.creature==="Undead"?"2d4":"1d4",ammo,large,stones};
  return {damage:large&&dice.damageLarge||dice.damageRoll,ammo,large};
 }
 function conflict(i,j){
@@ -110,7 +116,9 @@ export function equipmentAC(a,includeDex=true,opts={}){
  const shield=worn(a,"shield"),weapon=worn(a,"weapon");
  const bonus=tech==="shield"||!shield||opts.rear||opts.ignoreShield||weapon&&conflict(shield,weapon)?0:
   shield.system.armorValue+Number(shield.system.shield==="Body"&&!!opts.projectile);
- return dex+base-bonus+(opts.deferLoad?0:a.system.combat.loadAC??0)+(item?item.system.armorValue-a.toObject().system.combat.armorClass:0);
+ const armorSpell=!item&&a.effects?.some(e=>e.active&&e.getFlag?.("adnd2e-native","kind")==="Armor");
+ const armorAdjustment=armorSpell?Math.min(0,6-a.toObject().system.combat.armorClass):0;
+ return dex+base+armorAdjustment-bonus+(opts.deferLoad?0:a.system.combat.loadAC??0)+(item?item.system.armorValue-a.toObject().system.combat.armorClass:0);
 }
 export async function weaponDamage(a,mode,fallback,reduce=false,opts={},usedWeapon=null){
  const weapon=usedWeapon??(opts.naturalStrike?fallback:a.system.training.transformed?{name:"Natural attack",system:{damageRoll:a.system.training.formDamage,damageBonus:0}}:worn(a,"weapon")??fallback);

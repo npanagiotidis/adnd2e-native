@@ -1,3 +1,4 @@
+import {firstRule,firstHint} from "./first-circle.mjs";
 import {conductive} from "./underwater.mjs";
 import {types as damageTypes} from "./damage.mjs";
 import {conditions} from "./conditions.mjs";
@@ -16,7 +17,7 @@ export function registerRules(){
  }});
 }
 const rules=()=>game.settings?.get?.(ns,key)??{};
-export const ruleFor=id=>id?rules()[id]:undefined;
+export const ruleFor=id=>id?rules()[id]??firstRule(id):undefined;
 const number=(n,min,max)=>{
  const v=Number(n);
  check(n!==""&&Number.isInteger(v)&&v>=min&&v<=max,"Check rule numbers and limits.");
@@ -41,6 +42,7 @@ export function compileRule(raw,level){
  return r;
 }
 export function ruleHint(r){
+ if(r.first)return firstHint(r);
  return [modes[r.mode],r.mode==="condition"?effects[r.condition]:["mark","record"].includes(r.mode)?"":r.value,r.save?saves[r.category]+" · "+outcomes[r.save]:"",r.rounds?r.rounds+" rounds":""].filter(Boolean).join(" · ");
 }
 export async function configureRule(entry,rank,manual=false){
@@ -51,6 +53,7 @@ export async function configureRule(entry,rank,manual=false){
  const result=await foundry.applications.api.DialogV2.prompt({
   window:{title:(manual?"Resolve · ":"Automation · ")+entry.name},
   content:`<div class="native-spell-config">
+  ${r.first?'<small class="wide">Saving a generic rule replaces built-in behavior. Reset to restore it.</small>':""}
   <label>Outcome${select("mode",modes,r.mode)}</label>
   <label>Damage type${select("damageType",damageTypes,r.damageType||"magic")}</label>
   <label>Condition only${select("condition",effects,r.condition)}</label>
@@ -67,7 +70,7 @@ export async function configureRule(entry,rank,manual=false){
   <label><input name="shared" type="checkbox" ${r.shared?"checked":""}> One roll for all targets</label>
   <small>Zero duration lasts until removed. For no targets, the spell affects its caster.</small>
   <label class="wide">Notes<input name="note" maxlength="180" value="${esc(r.note)}"></label>
-  ${manual?'<label class="wide"><input type="checkbox" name="remember"> Save rule for all casters in this world</label>':ruleFor(id)?'<label class="wide"><input type="checkbox" name="reset"> Remove this saved rule</label>':""}</div>`,
+  ${manual?'<label class="wide"><input type="checkbox" name="remember"> Save rule for all casters in this world</label>':ruleFor(id)?'<label class="wide"><input type="checkbox" name="reset"> Reset to system default</label>':""}</div>`,
   ok:{label:manual?"Resolve":"Save rule",callback:(_,btn)=>Object.fromEntries(new FormData(btn.form))},rejectClose:false});
  if(!result)return null;
  check(game.user.isGM,"GM only.");
@@ -86,6 +89,7 @@ export async function configureRule(entry,rank,manual=false){
 
 export const stunDice=hp=>hp<=0||hp>90?null:hp<=30?"4d4":hp<=60?"2d4":"1d4";
 export const areaShapes={
+ "Color Spray":["wedge",20,20],Grease:["square",10],Entangle:["square",40],Bless:["square",50],Taunt:["circle",30],Hypnotism:["square",30],
  Fireball:["circle",20],Glitterdust:["square",20],Shout:["cone",30,10],
  "Flame Strike":["circle",5],"Ice Storm":["circle",20],"Burning Hands":["fan",5],
  "Cone of Cold":["cone",0,0],"Lightning Bolt":["line",80,5],
@@ -98,6 +102,7 @@ export function contains(shape,origin,aim,point,length,width){
  const dx=aim.x-origin.x,dy=aim.y-origin.y,n=Math.hypot(dx,dy);
  check(n>0,"Aim at a different token.");
  const forward=(x*dx+y*dy)/n,side=Math.abs(y*dx-x*dy)/n;
+ if(shape==="wedge")return forward>0&&forward<=length&&side<=width*(0.25+0.75*forward/length)/2;
  if(shape==="fan")return forward>=0&&Math.hypot(x,y)<=length&&Math.atan2(side,forward)<=Math.PI/3;
  return forward>0&&forward<=length&&side<=(shape==="cone"?forward/length:1)*width/2;
 }

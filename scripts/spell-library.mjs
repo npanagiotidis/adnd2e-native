@@ -1,3 +1,4 @@
+import {ruleFor} from "./automation.mjs";
 import {librarySpells,magicView,spellAction} from "./magic.mjs";
 import {requirements} from "./casting.mjs";
 import {castHint} from "./spells.mjs";
@@ -21,7 +22,7 @@ export function cardFor(item){
   Concentration:req.focus?"Required":null,"Casting time":stats.time,Range:stats.range,
   Duration:stats.duration,"Saving throw":stats.save,"PHB scan":stats.page?"PDF p. "+stats.page:null})
   .filter(([,v])=>v).map(([label,value])=>({label,value}));
- return {...e,book:book(e),rows,hint:[stats.hint,castHint(e.name,e.kind)].filter(Boolean).join(" ")};
+ return {...e,book:book(e),rows,hint:ruleFor(e.id)?.note||[stats.hint,castHint(e.name,e.kind)].filter(Boolean).join(" ")};
 }
 export async function setupSpells(){
  if(!active()||game.settings.get(ns,key)==="complete")return;

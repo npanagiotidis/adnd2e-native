@@ -58,7 +58,7 @@ export async function prepare(a,x,name){
   const result=await foundry.applications.api.DialogV2.prompt({
    window:{title:"Declare · "+name},
    content:(x.id?"<p>Enter the numeric casting time. For longer spells agree a modifier with the GM.</p>":'<label>Action<input name="description" maxlength="60" required></label>')+
-    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?(name==="Remove Curse"?(x.id.startsWith("wizard.")?4:6):name==="Dispel Magic"&&!x.id.startsWith("wizard.")?6:times[name])??ruleFor(x.id)?.time??"":0)+'"></label>',
+    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?(name==="Remove Curse"?(x.id.startsWith("wizard.")?4:6):name==="Dispel Magic"&&!x.id.startsWith("wizard.")?6:times[name])??(ruleFor(x.id)?.first&&!ruleFor(x.id).time?"":ruleFor(x.id)?.time)??"":0)+'"></label>',
    ok:{label:"Declare",callback:(_,btn)=>{const f=btn.form.elements;return [f.modifier.valueAsNumber,f.description?.value.trim()??""]}},rejectClose:false});
   if(!result)return null;
   [time,label]=result;

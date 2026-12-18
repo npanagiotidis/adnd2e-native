@@ -1,3 +1,4 @@
+import {checkFirst,colorResult,needsFirstSave} from "./first-circle.mjs";
 import {logEvent} from "./combat-log.mjs";
 import {resolveOdor} from "./raven-encounters.mjs";
 import {protectedBy} from "./gear-wards.mjs";
@@ -137,6 +138,12 @@ export async function adjust(a,b,amount,source=""){
  if(b.system.monster&&source==="holy")patch["system.monster.holyLoss"]=Math.max(0,Math.min(hp.max-previous,holy)-delta);
  if(holy&&delta>0&&source!=="regen")patch["system.monster.holyLoss"]=Math.max(0,holy-delta);
  await b.update(patch);
+ const armor=active(b,"Armor");
+ if(delta<0&&armor&&Number.isFinite(armor.getFlag(ns,"remaining"))){
+  const left=armor.getFlag(ns,"remaining")+delta;
+  if(left<0){await clear(b,"Armor");await say(b,"Armor - damage limit exceeded. Spell ended.")}
+  else await armor.setFlag(ns,"remaining",left);
+ }
  if(absorbed||previous!==b.system.resources.hitPoints.value)logEvent(a,b,{kind:"hp",uuid:b.uuid,delta:b.system.resources.hitPoints.value-previous,absorbed});
  if(delta)await reconcileHP(b,previous,grant,markDeath);
  if(delta<0||absorbed){await interrupt(b);await breakFocus(b,"Concentration broken by damage");await remove(b,"sleep")}
@@ -323,9 +330,10 @@ export async function dispatch(a,x,area=false){
   if(!condition)return;
   x={...x,condition};
  }
- const personal=!!(x.id&&summonKind(action.name)&&!ruleFor(x.id))||self.includes(action.name)||x.innate&&["Enlarge","Invisibility","Blur","Change Self","Levitate"].includes(action.name);
+ const personal=ruleFor(x.id)?.scope==="self"||!!(x.id&&summonKind(action.name)&&!ruleFor(x.id))||self.includes(action.name)||x.innate&&["Enlarge","Invisibility","Blur","Change Self","Levitate"].includes(action.name);
  const tokens=personal||action.name==="Other"||x.retreat||x.technique==="parry"?[]:targets;
  const scene=canvas.scene;
+ checkFirst(ruleFor(x.id),tokens.length,action.rank);
  if(action.name==="First Aid")checkAid(a,tokens);
  if(tokens.some(t=>!t.actor))throw Error("Select tokens with actors.");
  if(!personal&&fixed.has(action.name)&&!tokens.length)throw Error("Select a target first.");
@@ -436,6 +444,18 @@ export async function resolve(a,x,tokens,author=game.user.id){
  if(name==="Remove Curse")action.curseChoice=await selectCurse(b,rank);
  const revival=revivals.includes(name)?await planRevival(a,b,name,rank):null;
  const saved=!fixed.has(name)&&ruleFor(x.id);
+ checkFirst(saved,others.length,rank);
+ if(saved?.first==="Shillelagh"){
+  const club=worn(a,"weapon");
+  requireThat(club?.id&&!club.system.magicBonus&&["Club","Quarterstaff"].includes(club.system.proficiency||club.name),"Equip an ordinary club or quarterstaff.");
+  action.weaponId=club.id;
+ }
+ if(saved?.first==="Magical Stone"){
+  const stones=worn(a,"ammo");
+  requireThat(stones?.id&&!stones.system.magicBonus&&stones.name==="Sling stone"&&stones.system.quantity>0,"Equip ordinary sling stones.");
+  action.ammoId=stones.id;
+  action.count=Math.min(3,stones.system.quantity);
+ }
  const kind=x.id&&!saved&&summonKind(name);
  const summon=kind?await planCompanion(a,kind,name):null;
  const custom=fixed.has(name)||summon?null:saved?compileRule(saved,rank):await configureRule({...action,id:x.id},rank,true);
@@ -446,13 +466,17 @@ export async function resolve(a,x,tokens,author=game.user.id){
  const susceptible=targets.filter(v=>!unaffected(a,v,action,custom));
  if(custom?.save){
   const key=custom.category==="poison"?"paralyzation":custom.category;
-  requireThat(susceptible.every(v=>v.system.combat.saves[key]>0),"Set each target's "+custom.category+" save first.");
+  requireThat(susceptible.every(v=>v.system.combat.saves[key]>0||custom.first&&!needsFirstSave(custom.first,rank,hd(v),stat(v,"intelligence"),undead(v),affected(v,"blind").length)),"Set each target's "+custom.category+" save first.");
  }
  if(Object.hasOwn(cures,name)||name==="Lay on Hands"||custom?.mode==="heal")requireThat(!targets.some(isDead),"Use revival for a dead target.");
  if(Object.hasOwn(cures,name)||areaRule||name==="Magic Missile"||["damage","heal"].includes(custom?.mode))
   requireThat(susceptible.every(v=>v.system.resources.hitPoints.max>0),"Set maximum HP on all targets.");
  if(name==="Glitterdust"||name==="Hold Monster"||name==="Fear"||name==="Charm Person"||name==="Charm Monster"||name==="Charm Person or Mammal"||name==="Hold Person"||name==="Blindness"||name==="Suggestion"||name==="Slow"||name==="Deafness"||(areaRule&&!areaRule.noSave))
   requireThat(susceptible.every(v=>v.system.combat.saves.spell),"Set each spell save first.");
+ if(custom?.scope==="touch"){
+  const ok=await foundry.applications.api.DialogV2.confirm({window:{title:name},content:"<p>Confirm successful touch on "+esc(b.name)+"?</p>",defaultYes:false,rejectClose:false});
+  requireThat(ok,"Touch cancelled. Spell retained.");
+ }
  if(x.scroll){
   const reason=readingBlock(a)||castingBlock(a,{components:"V"},name);
   requireThat(!reason,reason);
@@ -536,6 +560,17 @@ export async function resolve(a,x,tokens,author=game.user.id){
   }
   return;
  }
+ if(custom?.first==="Hypnotism")targets.splice(await dice(a,"1d6","Hypnotism - maximum listeners"));
+ if(custom?.first==="Color Spray"){
+  const source=a.token?.object??canvas.tokens?.controlled?.find(t=>t.actor===a)??a.getActiveTokens?.()[0];
+  const ranges=new Map(tokens.map(t=>[t.actor.uuid,source&&t.center?distance(source,t):Infinity]));
+  const limit=await dice(a,"1d6","Color Spray - maximum creatures");
+  const sighted=targets.filter(t=>!affected(t,"blind").length&&!t.statuses?.has("blind"));
+  sighted.sort((l,r)=>ranges.get(l.uuid)-ranges.get(r.uuid));
+  targets.splice(0,targets.length,...sighted.slice(0,limit));
+  if(!targets.length)return say(a,"Color Spray - no sighted targets.");
+ }
+ if(custom?.durationDie)custom.rounds+=await dice(a,custom.durationDie,name+" - duration");
  if(custom?.shared&&!["record","mark","condition"].includes(custom.mode))custom.rolled=await dice(a,custom.value,name);
  if(name==="Glitterdust"){
   action.dust=rank+await dice(a,"1d4","Glitterdust · visible rounds");
@@ -591,13 +626,23 @@ async function effect(a,b,action,x,custom,area,missiles,requests){
  if(ward)area=ward.damage;
  const schoolMod=school&&action.kind==="wizard"?Number(specialist(b)===school)-Number(specialist(a)===school):0;
  const guard=(ward?.bonus??0)+(school==="Illusionist"?wisdom(stat(b,"wisdom")).mind:0)+(a.system.identity.alignment.endsWith("E")?b.system.training.protection:0)+Number(shielded(b,x.rear));
+ if(custom?.first){
+  custom={...custom};
+  if(["Command","Spook"].includes(name)&&undead(b))return say(b,name+" - undead are unaffected.");
+  if(["Spook","Taunt"].includes(name)&&stat(b,"intelligence")<2)return say(b,name+" - unaffected.");
+  if(custom.save&&!needsFirstSave(name,rank,hd(b),stat(b,"intelligence"),undead(b),false))custom.save="";
+  if(name==="Command")custom.mod+=wisdom(stat(b,"wisdom")).mind;
+  if(name==="Spook")custom.mod-=Math.min(6,Math.floor(rank/2));
+  if(name==="Color Spray")custom.result=colorResult(rank,hd(b));
+  if(name==="Chill Touch"&&undead(b))custom.undead=true;
+ }
  const interactive=requests&&game.user.isGM&&b.hasPlayerOwner&&saveStats&&
-  (area!=null||custom?.save||["Silence, 15' Radius","Glitterdust","Hold Monster","Hold Person","Fear","Slow"].includes(name));
+  (charm||area!=null||custom?.save||["Silence, 15' Radius","Glitterdust","Hold Monster","Hold Person","Fear","Slow"].includes(name));
  const ask=interactive?async(actor,category,mod)=>{
   const {target,bonus}=saveStats(actor,category,mod);
   requireThat(Number.isFinite(bonus)&&target>0,"Invalid saving throw.");
   const damage=area??(custom?.mode==="damage"?custom.rolled:null)??null;
-  requests.push({state:"pending",uuid:actor.uuid,name:actor.name,category,target,bonus,damage,half:area!=null||custom?.save==="half",
+  requests.push({state:"pending",uuid:actor.uuid,name:actor.name,category,target,bonus,damage,charm,risk:custom?.first?custom.result?.condition??custom.note:null,half:area!=null||custom?.save==="half",
    damageType:area!=null?areas[name].element:custom?.damageType||"magic",cast:action.cast??null,rank,dust:action.dust??null,blind:action.blind??null,custom:custom??null,area:area??null});
   return null;
  }:save;
@@ -725,7 +770,9 @@ export async function applyPlayerSave(a,b,name,row,ok){
  }
  const {rank,blind,dust,area,custom}=row;
  if(row.cast?.focus&&a.system.magic.focus!==row.cast.id){await say(b,name+" - concentration already ended");return}
- return finishEffect(a,b,{name,rank,blind,dust,cast:row.cast},{},custom,area,0,false,0,0,async()=>ok,true);
+ const amount=await finishEffect(a,b,{name,rank,blind,dust,cast:row.cast},{},custom,area,0,!!row.charm,0,0,async()=>ok,true);
+ // A condition can return a ChatMessage. Only damage belongs on the save card.
+ if((area!=null||custom?.mode==="damage")&&Number.isFinite(amount))return amount;
 }
 async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,guard,save,resuming){
  const {name,rank}=action;
@@ -763,6 +810,7 @@ async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,gu
   await apply("blind",[override("token.sight.enabled",false),add("training.attack",-4),add("training.save",-4),add("combat.armorClass",4)],action.blind);
   return say(b,"Blinded for "+action.blind+" rounds");
  }
+ if(custom?.first)return firstEffect(a,b,action,custom,save,guard,magicGrant);
  if(custom){
   if(custom.mode==="condition"&&immune(b,custom.condition,"magical"))return say(b,name+" · immune");
   const success=custom.save&&await save(b,custom.category,custom.mod+guard);
@@ -924,4 +972,64 @@ export function groupCondition(actors,opts){
   if(!count)throw Error("No matching active conditions.");
   ui.notifications.info(label+" - "+count+" effects updated");
  });
+}
+
+async function firstEffect(a,b,action,r,save,guard,grantSpell){
+ const {name,rank}=action;
+ const report=async text=>{await say(a,name+" - "+b.name+" - "+text)};
+ const mark=(kind,changes,rounds,extra={})=>grantSpell(a,b,kind,name+" - "+a.name,changes,rounds,"icons/svg/aura.svg",[],extra);
+ const condition=r.result?.condition??(r.undead||name==="Spook"?"frightened":null);
+ if(condition&&immune(b,condition,"magical"))return report("Immune to "+condition);
+ if(r.save){
+  const success=await save(b,r.category,r.mod+guard);
+  if(success==null)return;
+  if(success)return report(name==="Entangle"?"Saved. Escape at 10 ft per round.":"Saved. No effect.");
+ }
+ if(name==="Color Spray"){
+  const rounds=typeof r.result.duration==="number"?r.result.duration:await dice(a,r.result.duration,name+" - duration");
+  await mark(condition,condition==="blind"?[override("token.sight.enabled",false),add("training.attack",-4)]:[],rounds);
+  return report(condition+" for "+rounds+" rounds");
+ }
+ if(name==="Chill Touch"&&r.undead){
+  const rounds=rank+await dice(a,"1d4",name+" - flight");
+  await mark("frightened",[],rounds);
+  return report("Undead flee for "+rounds+" rounds.");
+ }
+ if(r.mode==="damage"){
+  const points=await deal(a,b,await dice(a,r.value,name),r.damageType,adjust,!!r.save);
+  if(name==="Chill Touch"){
+   if(b.system.abilities.strength){
+    await mark("chill-"+action.cast.id,[add("abilities.strength.temporary",-1)],60);
+    await report("STR -1 for one hour. GM handles subsequent touches and recovery overlap.");
+   }else await report("GM applies -1 to attacks per two successful touches.");
+  }
+  return points;
+ }
+ if(name==="Grease"){
+  if(!b.statuses?.has("prone"))await b.toggleStatusEffect("prone",{active:true});
+  return report("Prone. Grease lasts "+r.rounds+" rounds. GM checks later movement.");
+ }
+ if(name==="Armor"){
+  if(worn(b,"armor")||b.system.combat.armorClass<=6)return report("Already armored or AC 6 or better.");
+  await mark(name,[],0,{remaining:8+rank});
+  return report("Base AC 6 until cumulative damage exceeds "+(8+rank)+".");
+ }
+ if(name==="Shillelagh"||name==="Magical Stone"){
+  const extra=name==="Shillelagh"?{weaponId:action.weaponId}:{ammoId:action.ammoId,remaining:action.count};
+  await mark(name,[],r.rounds,extra);
+  return report(r.rounds+" rounds. "+(action.count?action.count+" stones. ":"")+r.note);
+ }
+ if(name==="Create Water")return report("Up to "+(4*rank)+" gallons. "+r.note);
+ if(name==="Purify Food & Drink")return report("Up to "+rank+" cubic feet. "+r.note);
+ if(r.mode==="record")return report(r.note);
+ const changes=[];
+ if(name==="Entangle")changes.push(add("resources.movement",0,"override"));
+ if(name==="Light")changes.push(override("token.light.bright",20),override("token.light.dim",20));
+ if(name==="Friends"){
+  const bonus=await dice(a,"2d4","Friends - Charisma");
+  changes.push(add("abilities.charisma.temporary",bonus));
+  await report("CHA +"+bonus);
+ }
+ await mark(condition??name,changes,r.rounds);
+ return report((r.rounds?r.rounds+" rounds. ":"")+r.note);
 }

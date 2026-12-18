@@ -132,7 +132,7 @@ export async function environmentAction(a,cmd,v,api){
   }
   if(cmd==="fall"){
    const n=fallDice(v.feet);
-   if(v.feet>=5&&protectedBy(a,"feather"))return api.say(a,"Feather falling - no falling damage.");
+   if(v.feet>=5&&(protectedBy(a,"feather")||a.effects?.some(e=>e.active&&e.getFlag?.("adnd2e-native","kind")==="Feather Fall")))return api.say(a,"Feather falling - no falling damage.");
    if(!n)return api.say(a,"Fall under 10 feet - no damage");
    return hit(a,cmd,n+"d6",api);
   }

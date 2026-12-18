@@ -80,6 +80,7 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const tactics=bonuses(findMember(a),findMember(b),x,projectile);
  if(tactics.rear)x={...x,rear:true,ignoreShield:true};
  const training=trainingFor(a,gear,projectile,pointBlank(a,target,category,x.pointBlank));
+ if(resolved?.stones&&training.hit<0){training.hit=0;training.label="Magical Stone"}
  x={...x,category,projectile,resolved,training};
  const ability=naturalName?{hit:0}:physical(a,category,{...x,strBow:gear?.system.strBow??x.strBow});
  const protection=physicalDefense(b,category,b?equipmentAC(b,false,{...x,deferLoad:true,rear:x.rear||x.mode==="backstab"}):x.ac,x);
@@ -88,7 +89,7 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const load=a.system.combat.loadHit??0;
  const fatigue=marchPenalty(a);
  const mounted=mountedAttack(a,target,projectile);
- const extra=mounted.hit+(water?.hit??0)+fatigue+field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)+(resolved?.ammo?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
+ const extra=Number(!!resolved?.shillelagh)+mounted.hit+(water?.hit??0)+fatigue+field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)+(resolved?.ammo?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
  const roll=await new Roll("1d20 + ("+(x.bonus+extra)+")").evaluate();
  const natural=roll.dice[0].total,needed=a.system.combat.thac0-ac;
  const critical=criticalHit(natural,roll.total,needed);
@@ -97,6 +98,11 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  if(resolved?.ammo){
   const quantity=resolved.ammo.system.quantity-1;
   chain.empty=quantity===0;
+  if(resolved.stones){
+   const left=resolved.stones.getFlag("adnd2e-native","remaining")-1;
+   if(left>0&&quantity>0)await resolved.stones.setFlag("adnd2e-native","remaining",left);
+   else await resolved.stones.delete();
+  }
   await resolved.ammo.update({"system.quantity":quantity,"system.equipped":quantity>0});
  }
  if(schedule.combat&&!x.extra)await a.update({"system.training.round":schedule.key,"system.training.strikes":schedule.used+1});
@@ -105,7 +111,7 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML(mounted.label+(field.label||'')+(context.label?context.label+" - ":"")+(chain.bonus?"Extra attack - ":"")+(naturalName?naturalName+" · ":"")+(b?.name??"Manual")+(x.charge?" · Charge +2":x.pursuit?" · Rear +2":x.brace?" · Set vs charge":"")+(tactics.ac?" · Charging AC +1":"")+(training.label?" · "+training.label+" "+training.hit:"")+(water?" Underwater "+water.hit:"")+(fatigue?" March "+fatigue:"")+(load?" · Load "+load:"")+" · Ability "+ability.hit+" · AC "+ac+" · Need "+needed+" · "+(natural===1?"Natural 1 - Miss":critical?"Natural "+natural+" - Critical Hit":hit?"Hit":"Miss"))});
  if(natural===1)await wear(a,gear);
  if(natural===1)await resolveFumble(a,context.item&&!context.item.id?null:gear,!!naturalName||a.system.training.transformed);
- const sourceWeapon=naturalName?{kind:x.criticalKind}:gear?.system??{kind:x.damageType};
+ const sourceWeapon=resolved?.shillelagh||resolved?.stones?{kind:gear.system.kind,magicBonus:1}:naturalName?{kind:x.criticalKind}:gear?.system??{kind:x.damageType};
  const invulnerable=hit&&b&&protectedAttack(a,b,naturalName,sourceWeapon,resolved?.ammo?.system,x.enchanted||elementDice.length);
  const blocked=invulnerable?"Potion of Invulnerability":hit&&b&&immunity(b,sourceWeapon,resolved?.ammo?.system,naturalName?a.system.monster?.naturalMagic:0,elementDice.length>0);
  const intercepted=!blocked&&b&&await intercept(b,hit,protection,a);
