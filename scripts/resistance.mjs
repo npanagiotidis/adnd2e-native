@@ -25,6 +25,11 @@ export function immunityReason(a,b,spell,custom){
  const matches=names=>names.includes(name)||!!spell.alias&&names.includes(key(spell.alias));
  const immunity=fourthEffect(b,"Spell Immunity")?.getFlag("adnd2e-native","spellName");
  if(immunity&&level>0&&level<=4&&matches([key(immunity)]))return "Spell Immunity";
+ if(level>0&&fourthEffect(b,"Anti-Magic Shell"))return "Anti-Magic Shell";
+ if(level>0&&level<=4&&a!==b&&name!=="dispel magic"&&fourthEffect(b,"Globe of Invulnerability"))return "Globe of Invulnerability";
+ if(name==="mass suggestion"&&t.creature==="Undead")return "undead";
+ if(name==="death fog"&&t.creature==="Undead")return "undead";
+ if(name==="emotion"&&["Fear","Hopelessness"].includes(custom?.variant)&&fourthEffect(b,"Heroes' Feast"))return "Heroes' Feast";
  if(level>0&&level<=3&&a!==b&&name!=="dispel magic"&&fourthEffect(b,"Minor Globe of Invulnerability"))return "Minor Globe of Invulnerability";
  if(name==="cloudkill"&&(t.creature==="Undead"||immune(b,"poisoned","magical")||b.system.monster?.damageRates?.poison===0))return "poison immunity";
  if(matches(["hold person","hold monster","hold animal","hold plant","hold undead","slow"])&&protectedBy(b,"free"))return "Free Action";

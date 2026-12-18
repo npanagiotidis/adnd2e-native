@@ -1,3 +1,4 @@
+import {prepareSixth,deathPlan} from "./sixth-circle.mjs";
 import {prepareFifth,arrival,cloudBand} from "./fifth-circle.mjs";
 import {fourthEffect,confusionAction} from "./fourth-circle.mjs";
 import {fireBonus} from "./third-circle.mjs";
@@ -125,7 +126,7 @@ export async function adjust(a,b,amount,source=""){
  const hp=b.system.resources.hitPoints;
  requireThat(hp.max>0,"Set maximum HP on "+b.name);
  let absorbed=0;
- for(const sourceName of ["Vampiric Touch","Emotion","Aid"]){
+ for(const sourceName of ["Tenser's Transformation","Vampiric Touch","Emotion","Aid"]){
   const aid=active(b,sourceName);
   const spent=Math.min(Math.max(0,-amount),aid?.getFlag(ns,"temporary")||0);
   if(spent){
@@ -135,6 +136,7 @@ export async function adjust(a,b,amount,source=""){
    absorbed+=spent;
   }
  }
+ if(amount<0&&active(b,"Tenser's Transformation"))amount*=2;
  const delta=amount>0?Math.max(0,Math.min(hp.max-hp.value,amount)):amount;
  const previous=hp.value;
  const patch={"system.resources.hitPoints.value":previous+delta};
@@ -473,7 +475,7 @@ export async function resolve(a,x,tokens,author=game.user.id){
   action.count=Math.min(3,stones.system.quantity);
  }
  const kind=x.id&&!saved&&summonKind(name);
- const summon=kind?await planCompanion(a,kind,name,rank):null;
+ const summon=kind?await planCompanion(a,kind,name,rank,action.kind):null;
  const custom=fixed.has(name)||summon?null:saved?compileRule(saved,rank):await configureRule({...action,id:x.id},rank,true);
  requireThat(summon||fixed.has(name)||custom,"Cancelled.");
  if(custom?.second){
@@ -484,6 +486,7 @@ export async function resolve(a,x,tokens,author=game.user.id){
    custom.variant=x.variant;
   }
   prepareFifth(custom,targets,rank);
+  prepareSixth(custom,targets,rank);
  }
  const underwaterBlock=waterBlock(a,name,"",custom?.mode==="damage"?custom.damageType:areaRule?.element);
  requireThat(!underwaterBlock,underwaterBlock);
@@ -498,6 +501,25 @@ export async function resolve(a,x,tokens,author=game.user.id){
   requireThat(susceptible.every(v=>v.system.resources.hitPoints.max>0),"Set maximum HP on all targets.");
  if(name==="Know Alignment"||name==="Glitterdust"||name==="Hold Monster"||name==="Fear"||name==="Charm Person"||name==="Charm Monster"||name==="Charm Person or Mammal"||name==="Hold Person"||name==="Blindness"||name==="Suggestion"||name==="Slow"||name==="Deafness"||(areaRule&&!areaRule.noSave))
   requireThat(susceptible.every(v=>v.system.combat.saves.spell),"Set each spell save first.");
+ let deaths;
+ if(custom?.second==="Death Spell"){
+  deaths=deathPlan(susceptible.filter(v=>!isDead(v)));
+  requireThat(deaths.formula,"No eligible targets for Death Spell.");
+ }
+ if(custom?.second==="Stone to Flesh")requireThat(!isDead(b)&&affected(b,"petrified").length,"Target a petrified creature.");
+ if(custom?.second==="Tenser's Transformation")requireThat(a.system.resources.hitPoints.value>0,"Set current HP first.");
+ if(custom?.second==="Heroes' Feast")requireThat(targets.every(v=>!isDead(v)&&!undead(v)&&v.system.resources.hitPoints.max>0),"Choose living participants with HP.");
+ const checks={
+  "Death Spell":"Exclude lycanthropes, extraplanar creatures and other exceptions. Death prevents ordinary revival.",
+  Disintegrate:"A failed save marks this creature dead. GM handles remains.",
+  "Stone to Flesh":"Failed System Shock means death.",
+  "Heroes' Feast":"Confirm the full uninterrupted hour has passed. Benefits start now.",
+  "Chain Lightning":"Confirm nearest-target order, range and grounding. Select again to change the order."
+ };
+ if(custom?.second&&Object.hasOwn(checks,name)){
+  const list=targets.map((v,i)=>esc(v.name)+(name==="Chain Lightning"?" ("+(Math.min(12,rank)-i)+"d6)":"")).join(" &rarr; ");
+  requireThat(game.user.isGM&&await foundry.applications.api.DialogV2.confirm({window:{title:name},content:"<p>"+checks[name]+"</p><p>"+list+"</p>",defaultYes:false,rejectClose:false}),name+" cancelled. Spell retained.");
+ }
  if(custom?.second==="Cloudkill"){
   const risks=susceptible.filter(v=>!isDead(v)&&cloudBand(v)!=="damage");
   if(risks.length){
@@ -613,6 +635,11 @@ export async function resolve(a,x,tokens,author=game.user.id){
   targets.splice(0,targets.length,...sighted.slice(0,limit));
   if(!targets.length)return say(a,"Color Spray - no sighted targets.");
  }
+ if(deaths){
+  const selected=deaths.select(await dice(a,deaths.formula,name+" - capacity"));
+  targets.splice(0,targets.length,...selected);
+ }
+ if(custom?.second==="Blade Barrier")await managedGrant(grant,action.cast)(a,a,name,name,[],custom.rounds);
  if(custom?.second==="Teleport")return say(a,"Teleport - "+custom.variant+" - "+arrival(custom.variant,await dice(a,"1d100","Teleport - arrival"))+" GM moves tokens.");
  if(custom?.second==="Augury"||custom?.second==="Divination"){
   const chance=Math.min(100,(name==="Divination"?60:70)+rank),roll=await new Roll("1d100").evaluate();
@@ -649,7 +676,8 @@ export async function resolve(a,x,tokens,author=game.user.id){
  try{
  for(const [i,v] of targets.entries()){
   const missiles=Math.min(5,Math.ceil(rank/2));
-  await effect(a,v,action,x,custom,area,Math.floor(missiles/targets.length)+(i<missiles%targets.length?1:0),requests);
+  const perTarget=custom?.second==="Chain Lightning"?{...custom,rolled:await dice(a,(Math.min(rank,12)-i)+"d6",name+" - "+v.name)}:custom;
+  await effect(a,v,action,x,perTarget,area,Math.floor(missiles/targets.length)+(i<missiles%targets.length?1:0),requests);
  }
  }finally{await publishSaves(a,name,requests)}
  }finally{running.delete(a.uuid)}
@@ -658,7 +686,7 @@ export async function resolve(a,x,tokens,author=game.user.id){
 async function effect(a,b,action,x,custom,area,missiles,requests){
  const {name,rank}=action;
  if(submerged(b)&&(areas[name]?.element==="fire"||custom?.mode==="damage"&&custom.damageType==="fire"))return say(b,name+" - no effect underwater.");
- const charm=["Charm Person","Charm Person or Mammal","Charm Monster","Suggestion","Domination"].includes(name);
+ const charm=["Charm Person","Charm Person or Mammal","Charm Monster","Suggestion","Domination","Mass Suggestion"].includes(name)||custom?.second==="Eyebite"&&custom.variant==="Charm";
  const school=charm||["Hold Person","Hold Monster","Sleep"].includes(name)?"Enchanter":
  ["Haste","Slow","Burning Hands"].includes(name)?"Transmuter":
  Object.hasOwn(areas,name)||name==="Magic Missile"?"Invoker":["Fear","Blindness","Deafness"].includes(name)?"Illusionist":null;
@@ -1136,7 +1164,21 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
   }
   return points;
  }
- if(name==="Insect Plague"||name==="Cloudkill"){
+ if(name==="Death Spell"||name==="Disintegrate"){
+  if(isDead(b))return report("Already dead.");
+  await markDeath(b,grant,false,name);
+  return report("Dead. "+r.note);
+ }
+ if(name==="Stone to Flesh"){
+  await remove(b,"petrified");
+  const chance=shockChance(stat(b,"constitution"));
+  if(await dice(b,"1d100","Stone to Flesh - System Shock "+chance+"%")>chance){
+   await markDeath(b,grant,true);
+   return report("Failed System Shock. Dead.");
+  }
+  return report("Restored to flesh.");
+ }
+ if(name==="Insect Plague"||name==="Cloudkill"||name==="Death Fog"){
   if(isDead(b))return report("Already dead.");
   if(name==="Cloudkill"&&r.band!=="damage"){
    await markDeath(b,grant);
@@ -1187,7 +1229,26 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
   extra.resist=r.variant==="Warm"?"cold":"fire";
   note=r.variant+" shield. +2 saves against "+extra.resist+" area spells. "+note;
  }
- if(name==="Improved Invisibility")changes.push(add("training.save",4));
+ if(name==="Heroes' Feast"){
+  await cureHidden(b);await remove(b,"disease");
+  await adjust(a,b,await dice(b,"1d4+4",name+" - healing"));
+  changes.push(add("training.attack",1),add("training.morale",1));
+  note="Blessed and immune to fear, panic, hopelessness and poison.";
+ }
+ if(name==="Tenser's Transformation"){
+  extra.temporary=b.system.resources.hitPoints.value;
+  changes.push(add("combat.armorClass",-Math.min(4,Math.max(0,b.system.combat.armorClass+10))));
+ }
+ if(name==="Control Weather")note="Area "+await dice(a,"4d4",name+" - area")+" square miles. Onset in "+await dice(a,"1d4",name+" - onset")+" turns.";
+ if(name==="Mass Suggestion")kind="charm";
+ if(name==="Eyebite"){
+  kind={Charm:"charm",Fear:"frightened",Sleep:"sleep",Sicken:"Eyebite"}[r.variant];
+  if(immune(b,kind,"magical"))return report("Immune.");
+  if(kind==="frightened")rounds=await dice(b,"1d4",name+" - flight");
+  if(kind==="Eyebite"){rounds=10*rank;note+=" GM halves movement and abilities or physical damage."}
+ }
+ if(name==="Mislead")kind="Improved Invisibility";
+ if(kind==="Improved Invisibility")changes.push(add("training.save",4));
  if(name==="Hold Plant")kind="paralyzed";
  if(name==="Fire Charm")kind="charm";
  if(name==="Contagion"){
@@ -1288,7 +1349,7 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
   extra.pulse=0;
   note="Metal warms. Damage in rounds 2 through 6. Remove the effect if contact ends.";
  }
- const status={"Improved Invisibility":"invisible",paralyzed:"paralysis",charm:"charmed",Invisibility:"invisible"}[kind];
+ const status={sleep:"sleep",frightened:"fear","Improved Invisibility":"invisible",paralyzed:"paralysis",charm:"charmed",Invisibility:"invisible"}[kind];
  if(status)await grantSpell(a,b,kind,name+" - "+a.name,changes,rounds,"icons/svg/aura.svg",[status],extra);
  else await mark(kind,changes,rounds,extra);
  return report((rounds?rounds+" rounds. ":"")+note);
@@ -1297,7 +1358,8 @@ function heatProtected(b){
  return warded(b,"fire")||fireWard(b,"fire",10,"1d4").bonus>0;
 }
 
-async function exposureDamage(a,b,name){
+async function exposureDamage(a,b,name,step=0){
+ if(name==="Death Fog")return deal(a,b,2**Math.min(step,3),"acid",adjust);
  if(name==="Insect Plague")return adjust(a,b,-1);
  if(immune(b,"poisoned","magical")||undead(b))return;
  await deal(a,b,await dice(a,"1d10","Cloudkill - "+b.name),"poison",adjust);
@@ -1323,9 +1385,9 @@ export async function advanceSpellDamage(b,e,cast){
   }
   const caster=await fromUuid(cast.caster)??b;
   for(let step=e.getFlag(ns,"pulse")+1;step<=limit;step++){
-   if(["Insect Plague","Cloudkill"].includes(cast.name)){
+   if(["Insect Plague","Cloudkill","Death Fog"].includes(cast.name)){
     if(isDead(b)){await e.delete();break}
-    await exposureDamage(caster,b,cast.name);
+    await exposureDamage(caster,b,cast.name,step);
     await e.setFlag(ns,"pulse",step);
     continue;
    }

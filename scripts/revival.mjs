@@ -19,10 +19,10 @@ export function lifeView(a){
  const t=a.system.training;
  return {wound:woundView(a),dead:!!deaths(a).length,chance:survival(con(a)),limit:t.initialCon||a.system.abilities.constitution.value+(t.conLoss||0)};
 }
-export async function markDeath(a,grant,shock=false){
+export async function markDeath(a,grant,shock=false,cause=""){
  assert(!deaths(a).length,"Already marked dead.");
  await clearWound(a);
- await grant(a,a,shock?"shockDeath":"dead",shock?"Dead · failed System Shock":"Dead",[],0,"icons/svg/skull.svg",["dead"],{died:now()});
+ await grant(a,a,shock?"shockDeath":"dead",shock?"Dead · failed System Shock":"Dead",[],0,"icons/svg/skull.svg",["dead"],{died:now(),...(cause?{cause}:{})});
 }
 export function lifeAction(a,cmd,grant){
  assert(game.user.isGM,"GM only.");
@@ -37,6 +37,7 @@ export async function planRevival(a,b,name,rank){
  assert(game.user.isGM,"An active GM is required for revival.");
  const t=b.system.training,full=name==="Resurrection",dead=deaths(b);
  assert(a.uuid!==b.uuid&&dead.length,"Target a dead creature. The GM can mark death in Combat.");
+ assert(!dead.some(e=>e.getFlag(ns,"cause")==="Death Spell"),"Death Spell prevents ordinary revival.");
  assert(!t.failedRevival,"A previous survival check failed. Divine intervention is required.");
  assert(t.creature!=="Undead","Resolve the undead state before revival.");
  assert(b.system.resources.hitPoints.max>0&&con(b)>0,"Set maximum HP and a positive Constitution.");

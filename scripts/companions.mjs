@@ -9,7 +9,7 @@ const roster=()=>{const r=game.settings?.get?.(ns,key);return Array.isArray(r)?r
 const save=rows=>game.settings.set(ns,key,rows);
 const find=id=>roster().find(r=>r.id===id);
 export function summonKind(name){
- if(name==="Conjure Elemental")return "summon";
+ if(["Conjure Elemental","Conjure Animals","Conjure Fire Elemental"].includes(name))return "summon";
  if(name==="Animate Dead")return "undead";
  if(name==="Find Familiar")return "familiar";
  if(/^(Monster Summoning (I|II|III|IV|V|VI|VII)|Animal Summoning (I|II|III)|Summon Shadow|Summon Swarm|Summon Insects)$/.test(name))return "summon";
@@ -65,7 +65,7 @@ function position(src,proto,extra=[]){
  }
  throw Error("No free space near the summoner.");
 }
-export async function planCompanion(a,kind,title=labels[kind],rank=1){
+export async function planCompanion(a,kind,title=labels[kind],rank=1,tradition="wizard"){
  check(gm()&&Object.hasOwn(labels,kind),"Active GM required.");
  const src=anchor(a);
  if(kind==="familiar")check(!roster().some(r=>r.owner===a.uuid&&r.kind===kind),"Release the existing familiar first.");
@@ -73,21 +73,28 @@ export async function planCompanion(a,kind,title=labels[kind],rank=1){
  check(choices.length,kind==="undead"?"Import a skeleton or zombie NPC marked Undead with HP first.":"Create or import a living NPC with HP into Actors first.");
  const options=choices.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+' (HD '+esc(b.system.training.hd)+')</option>').join("");
  const combat=game.combat?.started&&game.combat.scene?.id===src.parent.id?game.combat:null;
- const html=(title==="Conjure Elemental"?'<p>GM selects one elemental. Check concentration and control. Duration '+10*rank+' rounds.</p>':'')+'<p>'+esc(a.name)+' &middot; '+esc(title)+'</p><label>World NPC<select name="npc">'+options+'</select></label>'+
+ const animals=title==="Conjure Animals",elemental=["Conjure Elemental","Conjure Fire Elemental"].includes(title);
+ const duration=animals?(tradition==="wizard"?rank:2*rank):elemental?10*rank:0;
+ const html=(animals?'<p>Choose mammals within '+rank+' HD. Only check random if the GM determined the type randomly.</p><label><input type="checkbox" name="randomType"> Random type (double HD budget)</label>':'')+(elemental?'<p>GM selects one elemental. Check concentration and control. Duration '+10*rank+' rounds.</p>':'')+'<p>'+esc(a.name)+' &middot; '+esc(title)+'</p><label>World NPC<select name="npc">'+options+'</select></label>'+
  '<label>Custom name<input name="nickname" maxlength="60"></label>'+
  (kind==="undead"?'<p>Confirm suitable remains and select a skeleton or zombie. HD budget '+rank+'.</p><label>Creatures<input name="count" type="number" min="1" max="24" value="1" required></label>':'')+
- (kind==="summon"?'<label>Creatures<input name="count" type="number" min="1" max="24" value="1" required></label><label>Duration in rounds<input name="duration" type="number" min="1" max="9999" '+(title==="Conjure Elemental"?'value="'+10*rank+'" readonly':'required')+'></label>':'')+
+ (kind==="summon"?'<label>Creatures<input name="count" type="number" min="1" max="24" value="1" required></label><label>Duration in rounds<input name="duration" type="number" min="1" max="9999" '+(duration?'value="'+duration+'" readonly':'required')+'></label>':'')+
  '<label><input type="checkbox" name="share"> Give character owners control of the copy, including its items and notes</label>'+
  (combat?'<label><input type="checkbox" name="join"> Add to current combat</label>':'')+
  '<p>Review the NPC before sharing. Check walls and terrain after placement. '+(kind==="summon"?"Temporary copies and their gear disappear when dismissed or expired.":"This copy persists between scenes.")+'</p>';
  const v=await foundry.applications.api.DialogV2.prompt({window:{title},content:html,rejectClose:false,ok:{label:"Create copy",callback:(_,btn)=>{
-  const e=btn.form.elements;return {id:e.npc.value,name:e.nickname.value.trim(),count:e.count?.valueAsNumber??1,rounds:e.duration?.valueAsNumber??0,share:e.share.checked,join:!!e.join?.checked};
+  const e=btn.form.elements;return {randomType:!!e.randomType?.checked,id:e.npc.value,name:e.nickname.value.trim(),count:e.count?.valueAsNumber??1,rounds:e.duration?.valueAsNumber??0,share:e.share.checked,join:!!e.join?.checked};
  }}});
  check(v,"Cancelled before casting.");
  const base=choices.find(b=>b.id===v.id);
  check(base&&game.actors.get(v.id)===base&&canvas.scene===src.parent&&src.parent.tokens.get(src.id)===src,"Scene or NPC changed.");
  check(Number.isInteger(v.count)&&v.count>=1&&v.count<=24&&Number.isInteger(v.rounds)&&v.rounds<=9999&&(kind==="summon"?v.rounds>=1:(kind==="undead"||v.count===1)&&v.rounds===0),"Check count and duration.");
- if(title==="Conjure Elemental"){
+ if(animals){
+  const t=base.system.training;
+  check(t.hd>0&&v.count*(t.hd+Math.max(0,t.hdBonus||0)/4)<=rank*(v.randomType?2:1),"Check the total mammal Hit Dice.");
+  v.rounds=duration;
+ }
+ if(elemental){
   check(v.count===1,"Conjure one elemental at a time.");
   v.rounds=10*rank;
  }

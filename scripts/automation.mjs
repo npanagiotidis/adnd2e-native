@@ -34,6 +34,7 @@ export function compileRule(raw,level){
  r.mod=number(r.mod,-99,99);
  r.time=number(r.time,0,99);
  r.rounds=(number(r.base,0,9999)+number(r.per,0,999)*scaled)*Number(r.unit);
+ if(r.second==="Repulsion")r.rounds=Math.max(1,Math.floor(rank/2));
  if(r.second==="Flame Blade")r.rounds+=Math.floor(rank/2);
  if(r.second==="Melf's Acid Arrow")r.rounds+=Math.floor(rank/3);
  if(r.second==="Call Lightning")r.value=(rank+2)+"d8";

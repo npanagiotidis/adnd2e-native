@@ -42,7 +42,7 @@ function inSilence(a){
   Math.hypot(canvas.grid.measurePath([t.center,v.center]).distance,(t.document?.elevation??0)-(v.document?.elevation??0))*scale<=15.001);
 }
 export function castingBlock(a,req,name=""){
- for(const kind of ["Feeblemind","Insect Plague"]){
+ for(const kind of ["Feeblemind","Insect Plague","Anti-Magic Shell","Tenser's Transformation"]){
   if(a.effects?.some(e=>e.active&&!e.duration?.expired&&e.getFlag?.(ns,"kind")===kind))return kind+" prevents spellcasting.";
  }
  const water=waterBlock(a,name,req.components);

@@ -22,6 +22,7 @@ export function immobile(a){
 }
 export function afraid(a){return a.effects.some(e=>matches(e,"frightened"))}
 export function immune(a,key,source){
+ if(["poisoned","frightened"].includes(key)&&a.effects?.some(e=>e.active&&!e.duration?.expired&&e.getFlag?.(ns,"kind")==="Heroes' Feast"))return true;
  if(protectedBy(a,key))return true;
  if(a.type==="npc"&&a.system.monster?.immunities?.[key]===true)return true;
  const race=a.system.identity.race;
