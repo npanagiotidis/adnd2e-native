@@ -92,6 +92,7 @@ export async function configureRule(entry,rank,manual=false){
 
 export const stunDice=hp=>hp<=0||hp>90?null:hp<=30?"4d4":hp<=60?"2d4":"1d4";
 export const areaShapes={
+ "Produce Fire":["square",12],"Hold Plant":["square",40],Emotion:["square",20],Fumble:["square",30],"Fire Charm":["circle",15],
  "Call Lightning":["circle",10],"Invisibility, 10' Radius":["circle",10],"Protection From Evil, 10' Radius":["circle",10],
  "Stinking Cloud":["square",20],Scare:["circle",15],Web:["square",20],"Hypnotic Pattern":["square",30],"Hold Person":["square",20],
  "Color Spray":["wedge",20,20],Grease:["square",10],Entangle:["square",40],Bless:["square",50],Taunt:["circle",30],Hypnotism:["square",30],

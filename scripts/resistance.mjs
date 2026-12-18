@@ -1,3 +1,4 @@
+import {fourthEffect} from "./fourth-circle.mjs";
 import {protectedBy} from "./gear-wards.mjs";
 import {innateMR,classLevel} from "./core.mjs";
 import {wisdom,intelligence,score} from "./abilities.mjs";
@@ -22,7 +23,10 @@ export function spellLevel(spell){
 export function immunityReason(a,b,spell,custom){
  const t=b.system.training??{},name=key(spell.name),level=spellLevel(spell);
  const matches=names=>names.includes(name)||!!spell.alias&&names.includes(key(spell.alias));
- if(matches(["hold person","hold monster","slow"])&&protectedBy(b,"free"))return "Free Action";
+ const immunity=fourthEffect(b,"Spell Immunity")?.getFlag("adnd2e-native","spellName");
+ if(immunity&&level>0&&level<=4&&matches([key(immunity)]))return "Spell Immunity";
+ if(level>0&&level<=3&&a!==b&&name!=="dispel magic"&&fourthEffect(b,"Minor Globe of Invulnerability"))return "Minor Globe of Invulnerability";
+ if(matches(["hold person","hold monster","hold animal","hold plant","hold undead","slow"])&&protectedBy(b,"free"))return "Free Action";
  if(matches(["esp","detect lie","know alignment"])&&protectedBy(b,"mind"))return "Mind Shielding";
  const names=String(t.spellImmunities??"").split(/[;\r\n]+/).map(key);
  if(names.includes(name)||spell.alias&&names.includes(key(spell.alias)))return "named spell immunity";

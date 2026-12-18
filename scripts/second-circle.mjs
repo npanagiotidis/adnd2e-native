@@ -1,3 +1,4 @@
+import {spellOptions} from "./fourth-circle.mjs";
 import {classGroup} from "./core.mjs";
 import {score,wisdom} from "./abilities.mjs";
 
@@ -65,11 +66,18 @@ export function installSecond(add){
 }
 
 export const choices={
+ "Spell Immunity":spellOptions,
+ "Fire Shield":["Warm","Chill"],
+ Emotion:["Courage","Fear","Friendship","Happiness","Hate","Hope","Hopelessness","Sadness"],
  "Resist Fire/Resist Cold":["Fire","Cold"],
  "Snake Charm":["Angry","Calm","Torpid"]
 };
 export function checkSecond(r,targets,rank,a){
  const n=targets.length,hd=b=>b.system.training.hd||b.system.identity.level;
+ if(["Hold Plant","Cloak of Bravery"].includes(r.second)&&n>4)throw Error("Choose up to four recipients.");
+ if(r.second==="Rainbow Pattern"&&targets.reduce((sum,b)=>sum+Number(hd(b)),0)>24)throw Error("Choose up to 24 Hit Dice.");
+ if(r.second==="Confusion"&&n>rank+4)throw Error("Choose up to level plus four creatures.");
+ if(r.second==="Detect Lie")r.mod=-wisdom(score(a,"wisdom")).mind;
  if(["Flame Walk","Water Walk"].includes(r.second)&&n>Math.max(1,rank-4))throw Error("One recipient at level five, plus one per additional level.");
  if(r.second==="Hold Animal"&&(n>4||targets.some(b=>b.system.training.creature==="Undead")))throw Error("Choose up to four animals.");
  if(r.second==="Hold Undead"&&(n>3||targets.some(b=>b.system.training.creature!=="Undead")||targets.reduce((sum,b)=>sum+Number(hd(b)),0)>rank))throw Error("Select up to three undead within your caster level in HD.");
@@ -82,7 +90,7 @@ export function checkSecond(r,targets,rank,a){
 export function secondTarget(r,b,count){
  const name=r.second,int=score(b,"intelligence"),id=b.system.identity,hd=b.system.training.hd||id.level;
  const rule={...r};
- if(name==="Hold Animal")rule.mod+=[0,-4,-2,-1,0][count];
+ if(name==="Hold Animal"||name==="Hold Plant")rule.mod+=[0,-4,-2,-1,0][count];
  if(name==="Hold Undead"&&/\b(skeletons?|zombies?|ghouls?)\b/i.test(b.name))rule.save="";
  if(name==="Suggestion"){
   if(b.system.training.creature==="Undead")return null;
@@ -93,7 +101,7 @@ export function secondTarget(r,b,count){
   if(!/elf/i.test(id.race)&&!id.className.split("/").some(c=>classGroup(c)==="priest"))rule.save="";
  }
  if(name==="Forget"||name==="Irritation")rule.mod+=count===1?(name==="Forget"?-2:-3):count===2?-1:0;
- if(name==="Forget")rule.mod+=wisdom(score(b,"wisdom")).mind;
+ if(["Forget","Confusion","Emotion","Fire Charm"].includes(name))rule.mod+=wisdom(score(b,"wisdom")).mind;
  if(name.startsWith("Tasha")){
   if(int<=4)return null;
   rule.mod+=int<=7?-6:int<=12?-4:int<=14?-2:0;

@@ -1,3 +1,4 @@
+import {fourthEffect} from "./fourth-circle.mjs";
 export const types={S:"Slashing",P:"Piercing",B:"Bludgeoning",fire:"Fire",cold:"Cold",lightning:"Lightning",acid:"Acid",poison:"Poison",magic:"Magic",sound:"Sound"};
 const labels={flame:"Normal fire immunity, intense fire save +4 and damage -2 per die (minimum 1 per die)",free:"Free Action underwater, immunity to Hold and Slow",water:"Water breathing",disease:"Disease immunity",mind:"Immune to ESP, Detect Lie and Know Alignment",feather:"Feather falling (5 ft or more)",poisoned:"Poisoned",paralyzed:"Paralysis",frightened:"Fear",stunned:"Stun",sleep:"Sleep",blind:"Blindness",deaf:"Deafness",petrified:"Petrification"};
 const defaults=new Map([
@@ -35,7 +36,7 @@ export function protections(a){
  }
  return result;
 }
-export const protectedBy=(a,key)=>protections(a).traits.has(key);
+export const protectedBy=(a,key)=>protections(a).traits.has(key)||key==="free"&&!!fourthEffect(a,"Free Action");
 export async function editWards(i){
  const allowed=()=>game.user.isGM&&game.user.id===game.users.activeGM?.id&&!i.system.secretId;
  if(!allowed())throw Error("Active GM and identified item required.");

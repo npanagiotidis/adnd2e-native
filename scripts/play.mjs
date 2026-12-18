@@ -1,3 +1,4 @@
+import {fourthEffect,confusionAction} from "./fourth-circle.mjs";
 import {fireBonus} from "./third-circle.mjs";
 import {checkSecond,secondTarget,choices,strengthDie,warded,pulseDice} from "./second-circle.mjs";
 import {checkFirst,colorResult,needsFirstSave} from "./first-circle.mjs";
@@ -123,7 +124,7 @@ export async function adjust(a,b,amount,source=""){
  const hp=b.system.resources.hitPoints;
  requireThat(hp.max>0,"Set maximum HP on "+b.name);
  let absorbed=0;
- for(const sourceName of ["Vampiric Touch","Aid"]){
+ for(const sourceName of ["Vampiric Touch","Emotion","Aid"]){
   const aid=active(b,sourceName);
   const spent=Math.min(Math.max(0,-amount),aid?.getFlag(ns,"temporary")||0);
   if(spent){
@@ -343,7 +344,7 @@ export async function dispatch(a,x,area=false){
  const modes=ruleFor(x.id)?.second&&choices[action.name];
  if(modes){
   const selection=await foundry.applications.api.DialogV2.prompt({
-   window:{title:action.name},content:'<select name="variant">'+modes.map(m=>'<option>'+m+'</option>').join("")+'</select>',
+   window:{title:action.name},content:'<select name="variant">'+modes.map(m=>'<option>'+esc(m)+'</option>').join("")+'</select>',
    ok:{label:"Choose",callback:(_,btn)=>btn.form.elements.variant.value},rejectClose:false});
   if(!selection)return;
   x={...x,variant:selection};
@@ -603,14 +604,19 @@ export async function resolve(a,x,tokens,author=game.user.id){
   targets.splice(0,targets.length,...sighted.slice(0,limit));
   if(!targets.length)return say(a,"Color Spray - no sighted targets.");
  }
- if(custom?.second==="Augury"){
-  const chance=Math.min(100,70+rank),roll=await new Roll("1d100").evaluate();
-  await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:"Augury - "+chance+"% - "+(roll.total<=chance?"Reveal omen":"No meaningful omen")},{messageMode:"gmroll"});
+ if(custom?.second==="Augury"||custom?.second==="Divination"){
+  const chance=Math.min(100,(name==="Divination"?60:70)+rank),roll=await new Roll("1d100").evaluate();
+  await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:name+" - "+chance+"% - "+(roll.total<=chance?"Reveal omen":"No meaningful omen")},{messageMode:"gmroll"});
   return;
  }
  if(custom?.second==="Flaming Sphere")await managedGrant(grant,action.cast)(a,a,name,name,[],custom.rounds);
  if(custom?.durationDie)custom.rounds+=(custom.durationScale??1)*await dice(a,custom.durationDie,name+" - duration");
  if(custom?.divide)custom.rounds=Math.max(1,Math.floor(custom.rounds/targets.length));
+ if(custom?.second==="Confusion"||custom?.second==="Hold Plant"){
+  const limit=await dice(a,"1d4",name+" - maximum targets")+(name==="Confusion"?rank:0);
+  if(targets.length>limit)targets.length=limit;
+  custom.count=targets.length;
+ }
  if(custom?.second==="Hold Undead"){
   const limit=await dice(a,"1d3",name+" - maximum targets");
   if(targets.length>limit)targets.length=limit;
@@ -670,8 +676,10 @@ async function effect(a,b,action,x,custom,area,missiles,requests){
  if(ward)area=ward.damage;
  const schoolMod=school&&action.kind==="wizard"?Number(specialist(b)===school)-Number(specialist(a)===school):0;
  const element=area!=null?areas[name].element:custom?.damageType;
- const fireSave=element==="fire"?fireBonus(b):0;
- const guard=(fireSave?Math.max(fireSave,warded(b,element)?3:0,ward?.bonus??0):(warded(b,element)?3:0)+(ward?.bonus??0))+(school==="Illusionist"?wisdom(stat(b,"wisdom")).mind:0)+(a.system.identity.alignment.endsWith("E")?b.system.training.protection:0)+Number(shielded(b,x.rear));
+ const lightning=element==="lightning"&&fourthEffect(b,"Protection From Lightning");
+ const fireSave=element==="fire"?fireBonus(b):lightning&&!lightning.getFlag(ns,"lightningPool")?4:0;
+ const shield=fourthEffect(b,"Fire Shield")?.getFlag(ns,"resist");
+ const guard=(shield&&shield===element?2:0)+(fireSave?Math.max(fireSave,warded(b,element)?3:0,ward?.bonus??0):(warded(b,element)?3:0)+(ward?.bonus??0))+(school==="Illusionist"?wisdom(stat(b,"wisdom")).mind:0)+(a.system.identity.alignment.endsWith("E")?b.system.training.protection:0)+Number(shielded(b,x.rear));
  if(custom?.first){
   custom={...custom};
   if(["Command","Spook"].includes(name)&&undead(b))return say(b,name+" - undead are unaffected.");
@@ -684,6 +692,7 @@ async function effect(a,b,action,x,custom,area,missiles,requests){
  }
  if(custom?.second){
   custom=secondTarget(custom,b,custom.count);
+  if(custom?.second==="Enervation")custom.mod-=defense(b);
   if(!custom)return say(b,name+" - unaffected.");
  }
  const interactive=requests&&game.user.isGM&&b.hasPlayerOwner&&saveStats&&
@@ -838,7 +847,10 @@ async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,gu
   return say(b,"Silence - 15 ft radius for "+(2*rank)+" rounds");
  }
  if(name==="Fear"){
-  if(await save(b,"spell",schoolMod+guard)!==false)return;
+  const cloak=!resuming&&fourthEffect(b,"Cloak of Bravery");
+  const saved=await save(b,"spell",schoolMod+guard+(cloak?.getFlag(ns,"bravery")||0));
+  if(cloak)await cloak.delete();
+  if(saved!==false)return;
   await magicGrant(a,b,"frightened","Fear - "+a.name,[],rank);
   return say(b,"Fear - flee for "+rank+" rounds");
  }
@@ -900,7 +912,11 @@ async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,gu
   const elemental=has(b,"Druid")&&["fire","lightning"].includes(areas[name].element)?2:0;
   const ok=!areas[name].noSave&&await save(b,"spell",schoolMod+guard+elemental-(name==="Lightning Bolt"?defense(b):0));
   if(ok==null)return;
-  const damage=ok?Math.floor(area/2):area;
+  const shield=fourthEffect(b,"Fire Shield")?.getFlag(ns,"resist");
+  const element=areas[name].element;
+  let damage=ok?Math.floor(area/2):area;
+  if(shield&&shield===element)damage=ok?0:Math.floor(area/2);
+  else if(shield&&["fire","cold"].includes(element)&&!ok&&!areas[name].noSave)damage*=2;
   const applied=await deal(a,b,damage,areas[name].element,adjust,!areas[name].noSave&&ok===false);
   if(name==="Shout"&&!ok&&!immune(b,"deaf")&&b.system.resources.hitPoints.value>0){
    const rounds=await dice(a,"2d6","Shout · deafness");
@@ -1096,7 +1112,7 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
  const mark=(kind,changes,rounds,extra={})=>grantSpell(a,b,kind,name+" - "+a.name,changes,rounds,"icons/svg/aura.svg",[],extra);
  if(r.mode==="condition"&&immune(b,r.condition,"magical"))return report("Immune to "+r.condition);
  if(r.save){
-  const success=await save(b,r.category,r.mod+guard);
+  const success=await save(b,r.category,r.mod+(name==="Detect Lie"?0:guard));
   if(success==null)return;
   if(success&&r.save==="negate")return report("Saved. No effect.");
   r.failed=!success;
@@ -1133,6 +1149,57 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
  if(name==="Protection From Fire"&&a.uuid===b.uuid){
   extra.firePool=12*rank;
   note="Normal fires ignored. Absorbs "+extra.firePool+" points of magical fire.";
+ }
+ if(name==="Spell Immunity"){
+  extra.spellName=r.variant;
+  note="Protected against "+r.variant+".";
+ }
+ if(name==="Cloak of Bravery"){
+  extra.bravery=5-r.count;
+  note="Fear save +"+extra.bravery+". "+note;
+ }
+ if(name==="Protection From Lightning"&&a.uuid===b.uuid){
+  extra.lightningPool=10*rank;
+  note="Absorbs "+extra.lightningPool+" points of lightning damage.";
+ }
+ if(name==="Fire Shield"){
+  extra.tested=[];
+  extra.resist=r.variant==="Warm"?"cold":"fire";
+  note=r.variant+" shield. +2 saves against "+extra.resist+" area spells. "+note;
+ }
+ if(name==="Improved Invisibility")changes.push(add("training.save",4));
+ if(name==="Hold Plant")kind="paralyzed";
+ if(name==="Fire Charm")kind="charm";
+ if(name==="Contagion"){
+  if(has(b,"Paladin")||protectedBy(b,"disease"))return report("Disease immunity.");
+  kind="disease";
+  changes.push(...["strength","dexterity","charisma"].map(k=>add("abilities."+k+".temporary",-2)),add("training.attack",-2));
+ }
+ if(name==="Enervation")note="Temporary levels lost: "+Math.floor(rank/4)+". "+note;
+ if(name==="Confusion"){
+  const n=await dice(b,"1d10","Confusion - behavior");
+  if(n!==1)extra.pulse=0;
+  note=confusionAction(n);
+ }
+ if(name==="Sticks to Snakes"){
+  const count=rank+await dice(a,"1d4",name);
+  note="Up to "+count+" snakes. "+note;
+ }
+ if(name==="Evard's Black Tentacles")note=(rank+await dice(a,"1d4",name))+" tentacles. "+note;
+ if(name==="Emotion"){
+  const v=r.variant;
+  note=v+". "+note;
+  if(v==="Hope")changes.push(...["morale","attack","damage","save"].map(k=>add("training."+k,2)));
+  if(v==="Happiness")changes.push(add("training.reaction",4));
+  if(v==="Courage"){
+   changes.push(add("training.attack",1),add("training.damage",3));
+   extra.temporary=5;
+  }
+  if(v==="Fear"){
+   if(immune(b,"frightened","magical"))return report("Fear immunity.");
+   kind="frightened";
+   rounds=await dice(b,"2d4","Emotion - panic");
+  }
  }
  if(name==="Magical Vestment"){
   extra.baseAC=Math.max(1,5-Math.max(0,Math.floor((rank-5)/3)));
@@ -1198,7 +1265,7 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
   extra.pulse=0;
   note="Metal warms. Damage in rounds 2 through 6. Remove the effect if contact ends.";
  }
- const status={paralyzed:"paralysis",charm:"charmed",Invisibility:"invisible"}[kind];
+ const status={"Improved Invisibility":"invisible",paralyzed:"paralysis",charm:"charmed",Invisibility:"invisible"}[kind];
  if(status)await grantSpell(a,b,kind,name+" - "+a.name,changes,rounds,"icons/svg/aura.svg",[status],extra);
  else await mark(kind,changes,rounds,extra);
  return report((rounds?rounds+" rounds. ":"")+note);
@@ -1227,6 +1294,13 @@ export async function advanceSpellDamage(b,e,cast){
   }
   const caster=await fromUuid(cast.caster)??b;
   for(let step=e.getFlag(ns,"pulse")+1;step<=limit;step++){
+   if(cast.name==="Confusion"){
+    const n=await dice(b,"1d10","Confusion - round "+(step+1));
+    await e.setFlag(ns,"pulse",n===1?Number.MAX_SAFE_INTEGER:step);
+    await say(b,b.name+" - Confusion - "+confusionAction(n));
+    if(n===1)break;
+    continue;
+   }
    const heat=cast.name==="Heat Metal",formula=pulseDice(cast.name,step);
    if(heat&&heatProtected(b)){
     await e.delete();

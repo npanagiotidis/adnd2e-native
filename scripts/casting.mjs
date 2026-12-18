@@ -16,7 +16,7 @@ export function requirements(name,kind,id){
  const group=presets[kind==="wizard"?"wizard":"priest"];
  const code=Object.keys(group).find(k=>group[k].includes(name))??Object.keys(presets.wizard).find(k=>presets.wizard[k].includes(name))??"";
  const saved=setting()[id];
- return {components:saved?.components??code,focus:saved?.focus??["Chant","Detect Magic","Hypnotic Pattern","Weird","Phantasmal Force"].includes(name)};
+ return {components:saved?.components??code,focus:saved?.focus??["Emotion","Chant","Detect Magic","Hypnotic Pattern","Weird","Phantasmal Force"].includes(name)};
 }
 export async function configureCasting(s){
  check(game.user.isGM,"GM only.");

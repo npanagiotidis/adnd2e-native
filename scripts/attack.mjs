@@ -1,10 +1,12 @@
+import {innateMR} from "./core.mjs";
+import {fourthEffect} from "./fourth-circle.mjs";
 import {logEvent} from "./combat-log.mjs";
 import {wear} from "./durability.mjs";
 import {protectedAttack} from "./potions.mjs";
 import {mountedAttack} from "./mounts.mjs";
 import {waterAttack} from "./underwater.mjs";
 import {marchPenalty} from "./travel.mjs";
-import {dealWeapon,weaponType,elementalDice,damageResult} from "./damage.mjs";
+import {deal,dealWeapon,weaponType,elementalDice,damageResult} from "./damage.mjs";
 import {immunity} from "./monster-auto.mjs";
 import {battlefield,missileTarget,provokeAction} from "./battlefield.mjs";
 import {injuryFor} from "./injuries.mjs";
@@ -90,7 +92,7 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const load=a.system.combat.loadHit??0;
  const fatigue=marchPenalty(a);
  const mounted=mountedAttack(a,target,projectile);
- const extra=Number(!!resolved?.shillelagh)+mounted.hit+(water?.hit??0)+fatigue+field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)+(resolved?.ammo?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
+ const extra=(fourthEffect(b,"Improved Invisibility")?-4:0)+Number(!!resolved?.shillelagh)+mounted.hit+(water?.hit??0)+fatigue+field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)+(resolved?.ammo?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
  const roll=await new Roll("1d20 + ("+(x.bonus+extra)+")").evaluate();
  const natural=roll.dice[0].total,needed=a.system.combat.thac0-ac;
  const critical=criticalHit(natural,roll.total,needed);
@@ -141,6 +143,24 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const bluntMagic=kind.split("/").includes("B")&&Math.max(sourceWeapon?.magicBonus||0,resolved?.ammo?.system?.magicBonus||0)>0&&b.flags?.["adnd2e-native"]?.bestiaryId==="straskel-0-0"&&b.system.monster?.damageRates?.B===50;
  const {physical:applied,total}=await dealWeapon(a,b,points,kind,extras,adjust,bluntMagic);
  if(!total)return;
+ const shield=!projectile&&fourthEffect(b,"Fire Shield");
+ if(shield&&a.system.resources.hitPoints.max>0){
+  const tested=shield.getFlag("adnd2e-native","tested")??[];
+  const mr=a.system.training.lowerMR?0:innateMR(a);
+  let broken=false;
+  if(mr&&!tested.includes(a.uuid)){
+   const check=await new Roll("1d100").evaluate();
+   broken=check.total<=mr;
+   await check.toMessage({speaker,flavor:"Fire Shield - MR "+mr+"%"+(broken?" - shield shattered":"")});
+   if(broken)await shield.delete();
+   else await shield.setFlag("adnd2e-native","tested",[...tested,a.uuid]);
+  }
+  if(!broken){
+   const element=shield.getFlag("adnd2e-native","resist")==="fire"?"cold":"fire";
+   const reflected=await deal(b,a,total,element,adjust);
+   await ChatMessage.create({speaker,content:foundry.utils.escapeHTML("Fire Shield - "+a.name+" takes "+reflected+" "+element+" damage.")});
+  }
+ }
  if(natural===20&&applied&&!b.system.training.transformed)await wear(b,worn(b,"armor")??(!x.rear&&!x.ignoreShield?worn(b,"shield"):null));
  if(applied&&injury&&injurySave)await injurySave(a,b,{...injury,weapon:naturalName||gear.name,damage:applied});
  return true;

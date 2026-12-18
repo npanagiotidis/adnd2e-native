@@ -1,3 +1,4 @@
+import {installFourth} from "./fourth-circle.mjs";
 import {installThird} from "./third-circle.mjs";
 import {installSecond} from "./second-circle.mjs";
 // First-level catalog defaults. An explicit world rule takes precedence.
@@ -13,6 +14,7 @@ function preset(level,kind,name,scope,note,base=0,per=0,options={}){
   category:"spell",save:"",mod:0,cap:0,time:/^\d+$/.test(time)?Number(time):0,casting:time,
   unit:1,base,per,note,...options}));
 }
+installFourth(preset.bind(null,4));
 installThird(preset.bind(null,3));
 installSecond(preset.bind(null,2));
 const add=preset.bind(null,1);
