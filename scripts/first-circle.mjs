@@ -1,16 +1,19 @@
+import {installSecond} from "./second-circle.mjs";
 // First-level catalog defaults. An explicit world rule takes precedence.
 import {catalog} from "./catalog.mjs";
 import data from "./spell-data.mjs";
 const defaults=new Map();
-function add(kind,name,scope,note,base=0,per=0,options={}){
- const index=catalog[kind][0].findIndex(n=>n.replace(/^!/,"")===name);
- if(index<0)throw Error("Unknown level one spell "+name);
- const id=kind+".1."+name.toLowerCase().replace(/[^a-z0-9]+/g,"-");
- const time=data[kind+".1."+(index+1)].time;
- defaults.set(id,Object.freeze({first:name,scope,mode:"mark",value:"1d6",shared:false,condition:"stunned",
+function preset(level,kind,name,scope,note,base=0,per=0,options={}){
+ const index=catalog[kind][level-1].findIndex(n=>n.replace(/^!/,"")===name);
+ if(index<0)throw Error("Unknown catalog spell "+name);
+ const id=kind+"."+level+"."+name.toLowerCase().replace(/[^a-z0-9]+/g,"-");
+ const time=data[kind+"."+level+"."+(index+1)].time;
+ defaults.set(id,Object.freeze({[level===1?"first":"second"]:name,scope,mode:"mark",value:"1d6",shared:false,condition:"stunned",
   category:"spell",save:"",mod:0,cap:0,time:/^\d+$/.test(time)?Number(time):0,casting:time,
   unit:1,base,per,note,...options}));
 }
+installSecond(preset.bind(null,2));
+const add=preset.bind(null,1);
 const w=(...args)=>add("wizard",...args),p=(...args)=>add("priest",...args);
 const save={save:"negate"},record={mode:"record"};
 w("Affect Normal Fires","self","Adjust an ordinary fire with the GM.",0,2);
@@ -74,7 +77,7 @@ export function firstHint(r){
  return [r.note,duration&&duration+" rounds",r.casting&&!/^\d+$/.test(r.casting)&&"Casting time "+r.casting].filter(Boolean).join(" / ");
 }
 export function checkFirst(r,count,rank){
- if(!r?.first)return;
+ if(!r?.first&&!r?.second)return;
  if(r.scope==="self"&&count)throw Error("This spell is tracked on the caster.");
  if(["touch","single"].includes(r.scope)&&count!==1)throw Error("Select exactly one target.");
  if(r.scope==="one"&&count>1)throw Error("Select one target or clear targets for yourself.");

@@ -36,6 +36,7 @@ function auraPenalty(a,mode){
 }
 
 export async function attack(a,x,tokens,schedule,adjust,naturalName="",injurySave,onHit,context={}){
+ if(a.effects.some(e=>e.active&&e.getFlag("adnd2e-native","kind")==="Stinking Cloud"))throw Error("Nausea prevents attacking.");
  let landed=false,bonus=false;
  do{
   const chain={again:false,bonus};

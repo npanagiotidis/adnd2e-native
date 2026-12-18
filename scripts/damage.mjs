@@ -1,3 +1,4 @@
+import {warded} from "./second-circle.mjs";
 import {types,protections} from "./gear-wards.mjs";
 import {offerItemSave} from "./item-saves.mjs";
 export {types};
@@ -28,7 +29,7 @@ export function damageResult(b,amount,kind,bluntMagic=false){
  const keys=String(kind||"").split("/").filter(k=>Object.hasOwn(types,k));
  // Alternative weapon types use the most effective one, never cumulative multipliers.
  const {rates:gear}=protections(b);
- const effective=k=>Math.min(bluntMagic&&k==='B'&&!m?.immuneB?100:rate(m,k),gear[k]??Infinity);
+ const effective=k=>Math.min(bluntMagic&&k==='B'&&!m?.immuneB?100:rate(m,k),gear[k]??Infinity,warded(b,k)?50:Infinity);
  const key=keys.reduce((best,k)=>!best||effective(k)>effective(best)?k:best,"");
  const percent=effective(key);
  return {label:types[key]||"Untyped",percent,points:Math.floor(Math.max(0,amount)*percent/100)};

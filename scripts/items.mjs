@@ -117,7 +117,9 @@ export function equipmentAC(a,includeDex=true,opts={}){
  const bonus=tech==="shield"||!shield||opts.rear||opts.ignoreShield||weapon&&conflict(shield,weapon)?0:
   shield.system.armorValue+Number(shield.system.shield==="Body"&&!!opts.projectile);
  const armorSpell=!item&&a.effects?.some(e=>e.active&&e.getFlag?.("adnd2e-native","kind")==="Armor");
- const armorAdjustment=armorSpell?Math.min(0,6-a.toObject().system.combat.armorClass):0;
+ const bark=!item&&a.effects?.find(e=>e.active&&e.getFlag?.("adnd2e-native","kind")==="Barkskin");
+ const limit=bark?bark.getFlag("adnd2e-native","baseAC"):armorSpell?6:null;
+ const armorAdjustment=Number.isFinite(limit)?Math.min(0,limit-a.toObject().system.combat.armorClass):0;
  return dex+base+armorAdjustment-bonus+(opts.deferLoad?0:a.system.combat.loadAC??0)+(item?item.system.armorValue-a.toObject().system.combat.armorClass:0);
 }
 export async function weaponDamage(a,mode,fallback,reduce=false,opts={},usedWeapon=null){

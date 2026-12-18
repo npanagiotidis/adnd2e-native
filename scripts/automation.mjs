@@ -34,6 +34,8 @@ export function compileRule(raw,level){
  r.mod=number(r.mod,-99,99);
  r.time=number(r.time,0,99);
  r.rounds=(number(r.base,0,9999)+number(r.per,0,999)*scaled)*Number(r.unit);
+ if(r.second==="Flame Blade")r.rounds+=Math.floor(rank/2);
+ if(r.second==="Melf's Acid Arrow")r.rounds+=Math.floor(rank/3);
  r.value=String(r.value??"").trim().toLowerCase().replaceAll("@level",String(scaled));
  if(!["record","mark","condition"].includes(r.mode)){
   check(/^(?:[1-9]\d?d[1-9]\d{0,2}([+-]\d{1,3})?|[+-]?\d{1,4})$/.test(r.value),"Use 2d6+1, @leveld6, 1d8+@level or a number.");
@@ -42,7 +44,7 @@ export function compileRule(raw,level){
  return r;
 }
 export function ruleHint(r){
- if(r.first)return firstHint(r);
+ if(r.first||r.second)return firstHint(r);
  return [modes[r.mode],r.mode==="condition"?effects[r.condition]:["mark","record"].includes(r.mode)?"":r.value,r.save?saves[r.category]+" · "+outcomes[r.save]:"",r.rounds?r.rounds+" rounds":""].filter(Boolean).join(" · ");
 }
 export async function configureRule(entry,rank,manual=false){
@@ -53,7 +55,7 @@ export async function configureRule(entry,rank,manual=false){
  const result=await foundry.applications.api.DialogV2.prompt({
   window:{title:(manual?"Resolve · ":"Automation · ")+entry.name},
   content:`<div class="native-spell-config">
-  ${r.first?'<small class="wide">Saving a generic rule replaces built-in behavior. Reset to restore it.</small>':""}
+  ${r.first||r.second?'<small class="wide">Saving a generic rule replaces built-in behavior. Reset to restore it.</small>':""}
   <label>Outcome${select("mode",modes,r.mode)}</label>
   <label>Damage type${select("damageType",damageTypes,r.damageType||"magic")}</label>
   <label>Condition only${select("condition",effects,r.condition)}</label>
@@ -89,6 +91,7 @@ export async function configureRule(entry,rank,manual=false){
 
 export const stunDice=hp=>hp<=0||hp>90?null:hp<=30?"4d4":hp<=60?"2d4":"1d4";
 export const areaShapes={
+ "Stinking Cloud":["square",20],Scare:["circle",15],Web:["square",20],"Hypnotic Pattern":["square",30],"Hold Person":["square",20],
  "Color Spray":["wedge",20,20],Grease:["square",10],Entangle:["square",40],Bless:["square",50],Taunt:["circle",30],Hypnotism:["square",30],
  Fireball:["circle",20],Glitterdust:["square",20],Shout:["cone",30,10],
  "Flame Strike":["circle",5],"Ice Storm":["circle",20],"Burning Hands":["fan",5],

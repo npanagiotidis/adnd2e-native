@@ -160,6 +160,10 @@ export async function expireSpells(){
  for(const b of actors()){
   for(const e of b.effects){
    const data=effectData(e);
+   if(data&&e.getFlag(ns,"pulse")!=null){
+    const {advanceSpellDamage}=await import("./play.mjs");
+    await advanceSpellDamage(b,e,data);
+   }
    if(!expired(data))continue;
    await tracked(b,[],"Spell duration",async()=>{
     if(!b.effects.some(v=>v.id===e.id&&effectData(v)?.id===data.id)||!expired(data))return;
