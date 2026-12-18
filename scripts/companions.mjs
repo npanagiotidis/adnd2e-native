@@ -1,6 +1,6 @@
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native",key="companionRoster";
-const labels={summon:"Summon",familiar:"Familiar",animal:"Animal companion"};
+const labels={undead:"Animated dead",summon:"Summon",familiar:"Familiar",animal:"Animal companion"};
 const check=(v,m)=>{if(!v)throw Error(m)};
 const esc=v=>foundry.utils.escapeHTML(String(v));
 const gm=()=>game.user.isGM&&game.user.id===game.users.activeGM?.id;
@@ -9,6 +9,7 @@ const roster=()=>{const r=game.settings?.get?.(ns,key);return Array.isArray(r)?r
 const save=rows=>game.settings.set(ns,key,rows);
 const find=id=>roster().find(r=>r.id===id);
 export function summonKind(name){
+ if(name==="Animate Dead")return "undead";
  if(name==="Find Familiar")return "familiar";
  if(/^(Monster Summoning (I|II|III|IV|V|VI|VII)|Animal Summoning (I|II|III)|Summon Shadow|Summon Swarm|Summon Insects)$/.test(name))return "summon";
  return "";
@@ -63,16 +64,17 @@ function position(src,proto,extra=[]){
  }
  throw Error("No free space near the summoner.");
 }
-export async function planCompanion(a,kind,title=labels[kind]){
+export async function planCompanion(a,kind,title=labels[kind],rank=1){
  check(gm()&&Object.hasOwn(labels,kind),"Active GM required.");
  const src=anchor(a);
  if(kind==="familiar")check(!roster().some(r=>r.owner===a.uuid&&r.kind===kind),"Release the existing familiar first.");
- const choices=game.actors.filter(b=>b.type==="npc"&&!b.getFlag(ns,"partyVault")&&!b.getFlag(ns,"bond")&&b.system.resources.hitPoints.max>0&&b.system.resources.hitPoints.value>0).sort((a,b)=>a.name.localeCompare(b.name));
- check(choices.length,"Create or import a living NPC with HP into Actors first.");
+ const choices=game.actors.filter(b=>b.type==="npc"&&(kind!=="undead"||b.system.training.creature==="Undead")&&!b.getFlag(ns,"partyVault")&&!b.getFlag(ns,"bond")&&b.system.resources.hitPoints.max>0&&b.system.resources.hitPoints.value>0).sort((a,b)=>a.name.localeCompare(b.name));
+ check(choices.length,kind==="undead"?"Import a skeleton or zombie NPC marked Undead with HP first.":"Create or import a living NPC with HP into Actors first.");
  const options=choices.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+' (HD '+esc(b.system.training.hd)+')</option>').join("");
  const combat=game.combat?.started&&game.combat.scene?.id===src.parent.id?game.combat:null;
  const html='<p>'+esc(a.name)+' &middot; '+esc(title)+'</p><label>World NPC<select name="npc">'+options+'</select></label>'+
  '<label>Custom name<input name="nickname" maxlength="60"></label>'+
+ (kind==="undead"?'<p>Confirm suitable remains and select a skeleton or zombie. HD budget '+rank+'.</p><label>Creatures<input name="count" type="number" min="1" max="24" value="1" required></label>':'')+
  (kind==="summon"?'<label>Creatures<input name="count" type="number" min="1" max="24" value="1" required></label><label>Duration in rounds<input name="duration" type="number" min="1" max="9999" required></label>':'')+
  '<label><input type="checkbox" name="share"> Give character owners control of the copy, including its items and notes</label>'+
  (combat?'<label><input type="checkbox" name="join"> Add to current combat</label>':'')+
@@ -83,8 +85,9 @@ export async function planCompanion(a,kind,title=labels[kind]){
  check(v,"Cancelled before casting.");
  const base=choices.find(b=>b.id===v.id);
  check(base&&game.actors.get(v.id)===base&&canvas.scene===src.parent&&src.parent.tokens.get(src.id)===src,"Scene or NPC changed.");
- check(Number.isInteger(v.count)&&v.count>=1&&v.count<=24&&Number.isInteger(v.rounds)&&v.rounds<=9999&&(kind==="summon"?v.rounds>=1:v.count===1&&v.rounds===0),"Check count and duration.");
+ check(Number.isInteger(v.count)&&v.count>=1&&v.count<=24&&Number.isInteger(v.rounds)&&v.rounds<=9999&&(kind==="summon"?v.rounds>=1:(kind==="undead"||v.count===1)&&v.rounds===0),"Check count and duration.");
  const places=[];
+ if(kind==="undead")check(base.system.training.hd>0&&v.count*base.system.training.hd<=rank,"Check undead HD against caster level.");
  for(let n=0;n<v.count;n++)places.push({...position(src,base.prototypeToken,places),width:base.prototypeToken.width,height:base.prototypeToken.height});
  return {...v,kind,base,src,places,combat};
 }
@@ -126,7 +129,7 @@ async function retire(r){
 export async function dismissGroup(group,owner){
  check(gm()&&group,"Use the active GM.");
  const list=roster().filter(r=>r.group===group&&r.owner===owner);
- for(const r of list)await retire(r);
+ for(const r of list)await retire(r.kind==="undead"?{...r,kind:"summon"}:r);
  if(list.length)await save(roster().filter(r=>r.group!==group||r.owner!==owner));
 }
 export async function createCompanions(a,p,focus=""){
@@ -185,7 +188,7 @@ export async function companionAction(a,action,id){
   check(pet.isOwner&&canvas.scene?.tokens.get(r.token)?.actorId===id,"Use a controlled companion on this scene.");
   return pet;
  }
- if(Object.hasOwn(labels,action))return queue(async()=>createCompanions(a,await planCompanion(a,action)));
+ if(action!=="undead"&&Object.hasOwn(labels,action))return queue(async()=>createCompanions(a,await planCompanion(a,action)));
  return queue(()=>manage(a,action,id));
 }
 export function expireCompanions(ended){

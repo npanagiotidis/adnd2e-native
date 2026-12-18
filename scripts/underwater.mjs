@@ -9,11 +9,12 @@ export function waterProfile(v={}){
  return {depth,waterLight:light,salt:!!v.salt,dim:!!v.dim,night:!!v.night,murk:!!v.murk,
   aquatic:!!v.aquatic,free:!!v.free,breathing:!!v.breathing};
 }
+export const breathesWater=a=>!!flag(a,"Water Breathing")||potionActive(a,"Water Breathing")||protectedBy(a,"water");
 export function submerged(a){
  const data=flag(a,"hazard-water")?.getFlag(ns,"water")??
   (flag(a,"hazard-air")?.getFlag(ns,"exposure")?.label==="Underwater"?waterProfile():null);
  if(!data)return null;
- return {...data,breathing:!!(data.breathing||potionActive(a,"Water Breathing")||protectedBy(a,"water")),free:!!(data.free||protectedBy(a,"free"))};
+ return {...data,breathing:!!(data.breathing||breathesWater(a)),free:!!(data.free||protectedBy(a,"free"))};
 }
 export function visibility(w,infra=0){
  if(w.murk)return 0;

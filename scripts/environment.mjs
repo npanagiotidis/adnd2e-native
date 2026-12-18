@@ -1,6 +1,7 @@
+import {fireProtection,fireBonus} from "./third-circle.mjs";
 import {protectedBy} from "./gear-wards.mjs";
 import {potionActive} from "./potions.mjs";
-import {submerged,waterProfile,waterView} from "./underwater.mjs";
+import {breathesWater,submerged,waterProfile,waterView} from "./underwater.mjs";
 import {tracked} from "./history.mjs";
 import {deal,validElement} from "./damage.mjs";
 import {score} from "./abilities.mjs";
@@ -29,7 +30,7 @@ function overloaded(a){
  return load.base>0&&load.mv*3<=load.base;
 }
 export function environmentView(a){
- const rawAir=read(status(a,"air")),air=rawAir?.label==="Underwater"&&(potionActive(a,"Water Breathing")||protectedBy(a,"water"))?null:rawAir,fire=read(status(a,"fire")),skill=swimSkill(a);
+ const rawAir=read(status(a,"air")),air=rawAir?.label==="Underwater"&&breathesWater(a)?null:rawAir,fire=read(status(a,"fire")),skill=swimSkill(a);
  const water=waterView(a);
  const waterOptions=Object.entries({salt:"Salt water",dim:"Overcast",night:"Dark",murk:"Ink / mud",breathing:"Water breathing",aquatic:"Aquatic creature",free:"Free Action"}).map(([key,label])=>({key,label,checked:["breathing","free"].includes(key)?status(a,"water")?.getFlag(ns,"water")?.[key]:water?.[key]}));
  return {air,fire,water,waterOptions,gm:activeGM(),trained:!!skill,swim:score(a,"strength")+(skill?.rank||0),
@@ -52,11 +53,11 @@ async function stop(a,key,api,label){
 async function advance(a,combat,api){
  for(const key of ["air","fire"]){
   const e=status(a,key),d=read(e);
-  if(!d||d.failed||api.isDead(a)||key==="air"&&d.label==="Underwater"&&(potionActive(a,"Water Breathing")||protectedBy(a,"water")))continue;
+  if(!d||d.failed||api.isDead(a)||key==="air"&&d.label==="Underwater"&&breathesWater(a))continue;
   if(combat&&d.combat===combat.id&&d.round>=combat.round)continue;
   const next={...d,...stamp(combat)};
   if(key==="fire"){
-   if((potionActive(a,"Fire Resistance")||protectedBy(a,"flame"))){await stop(a,key,api,"Normal fire ignored");continue}
+   if((fireProtection(a)||fireBonus(a)||potionActive(a,"Fire Resistance")||protectedBy(a,"flame"))){await stop(a,key,api,"Normal fire ignored");continue}
    await hit(a,d.type,d.formula,api);
    if(--next.left<=0||api.isDead(a)){await stop(a,key,api,"Burning ended");continue}
   }else if(d.left>0){
@@ -137,7 +138,7 @@ export async function environmentAction(a,cmd,v,api){
    return hit(a,cmd,n+"d6",api);
   }
   check(Object.hasOwn(fireTypes,cmd),"Unknown exposure.");
-  if(["fire","burn","oil"].includes(cmd)&&(potionActive(a,"Fire Resistance")||protectedBy(a,"flame")))return api.say(a,"Fire resistance - normal fire ignored.");
+  if(["fire","burn","oil"].includes(cmd)&&(fireProtection(a)||fireBonus(a)||potionActive(a,"Fire Resistance")||protectedBy(a,"flame")))return api.say(a,"Fire resistance - normal fire ignored.");
   check(!submerged(a)||!["fire","burn","oil"].includes(cmd),"Surface first. Flames go out underwater.");
   const burn=cmd==="burn"||cmd==="oil";
   const rounds=cmd==="oil"?2:v.rounds;

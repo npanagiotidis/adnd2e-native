@@ -1,3 +1,4 @@
+import {fireBonus} from "./third-circle.mjs";
 import {checkSecond,secondTarget,choices,strengthDie,warded,pulseDice} from "./second-circle.mjs";
 import {checkFirst,colorResult,needsFirstSave} from "./first-circle.mjs";
 import {logEvent} from "./combat-log.mjs";
@@ -121,12 +122,16 @@ export async function adjust(a,b,amount,source=""){
  if(amount>0&&isDead(b))return say(a,b.name+" - cannot heal the dead");
  const hp=b.system.resources.hitPoints;
  requireThat(hp.max>0,"Set maximum HP on "+b.name);
- const aid=active(b,"Aid");
- const absorbed=Math.min(Math.max(0,-amount),aid?.getFlag(ns,"temporary")||0);
- if(absorbed){
-  await aid.setFlag(ns,"temporary",aid.getFlag(ns,"temporary")-absorbed);
-  await say(a,b.name+" · Aid absorbed "+absorbed);
-  amount+=absorbed;
+ let absorbed=0;
+ for(const sourceName of ["Vampiric Touch","Aid"]){
+  const aid=active(b,sourceName);
+  const spent=Math.min(Math.max(0,-amount),aid?.getFlag(ns,"temporary")||0);
+  if(spent){
+   await aid.setFlag(ns,"temporary",aid.getFlag(ns,"temporary")-spent);
+   await say(a,b.name+" - "+sourceName+" absorbed "+spent);
+   amount+=spent;
+   absorbed+=spent;
+  }
  }
  const delta=amount>0?Math.max(0,Math.min(hp.max-hp.value,amount)):amount;
  const previous=hp.value;
@@ -181,7 +186,7 @@ export function playView(a,projectile=false){
  const maximum=attackLimit(strikes?2*strikes:t.transformed?2*t.formAttacks:training.rate??rate??attacks,round,speed);
  const used=key===t.round?t.strikes:0;
  const race=family(a.system.identity.race);
- return {chargeMV:movement(a,"Charge"),withdrawMV:movement(a,"Withdraw"),fleeMV:movement(a,"Flee"),life:lifeView(a),...defenseView(a),temporary:active(a,"Aid")?.getFlag(ns,"temporary")||0,weekly,warrior,maximum,used,key,training,combat:game.combat?.started,gm:game.user.isGM,
+ return {chargeMV:movement(a,"Charge"),withdrawMV:movement(a,"Withdraw"),fleeMV:movement(a,"Flee"),life:lifeView(a),...defenseView(a),temporary:["Aid","Vampiric Touch"].reduce((n,k)=>n+(active(a,k)?.getFlag(ns,"temporary")||0),0),weekly,warrior,maximum,used,key,training,combat:game.combat?.started,gm:game.user.isGM,
   form:active(a,"shape")?.name,paladin:has(a,"Paladin"),quiet:["Elf","Halfling"].includes(race),
   canShape:has(a,"Druid")&&classLevel(a,"Druid")>=7,seeMagic:!!active(a,"Detect Magic"),psion:has(a,"Psionicist"),
   countersong:!!active(a,"Countersong"),diseased:!!affected(a,"disease").length,
@@ -466,7 +471,7 @@ export async function resolve(a,x,tokens,author=game.user.id){
   action.count=Math.min(3,stones.system.quantity);
  }
  const kind=x.id&&!saved&&summonKind(name);
- const summon=kind?await planCompanion(a,kind,name):null;
+ const summon=kind?await planCompanion(a,kind,name,rank):null;
  const custom=fixed.has(name)||summon?null:saved?compileRule(saved,rank):await configureRule({...action,id:x.id},rank,true);
  requireThat(summon||fixed.has(name)||custom,"Cancelled.");
  if(custom?.second){
@@ -604,7 +609,12 @@ export async function resolve(a,x,tokens,author=game.user.id){
   return;
  }
  if(custom?.second==="Flaming Sphere")await managedGrant(grant,action.cast)(a,a,name,name,[],custom.rounds);
- if(custom?.durationDie)custom.rounds+=await dice(a,custom.durationDie,name+" - duration");
+ if(custom?.durationDie)custom.rounds+=(custom.durationScale??1)*await dice(a,custom.durationDie,name+" - duration");
+ if(custom?.divide)custom.rounds=Math.max(1,Math.floor(custom.rounds/targets.length));
+ if(custom?.second==="Hold Undead"){
+  const limit=await dice(a,"1d3",name+" - maximum targets");
+  if(targets.length>limit)targets.length=limit;
+ }
  if(custom?.shared&&!["record","mark","condition"].includes(custom.mode))custom.rolled=await dice(a,custom.value,name);
  if(name==="Glitterdust"){
   action.dust=rank+await dice(a,"1d4","Glitterdust · visible rounds");
@@ -660,7 +670,8 @@ async function effect(a,b,action,x,custom,area,missiles,requests){
  if(ward)area=ward.damage;
  const schoolMod=school&&action.kind==="wizard"?Number(specialist(b)===school)-Number(specialist(a)===school):0;
  const element=area!=null?areas[name].element:custom?.damageType;
- const guard=(warded(b,element)?3:0)+(ward?.bonus??0)+(school==="Illusionist"?wisdom(stat(b,"wisdom")).mind:0)+(a.system.identity.alignment.endsWith("E")?b.system.training.protection:0)+Number(shielded(b,x.rear));
+ const fireSave=element==="fire"?fireBonus(b):0;
+ const guard=(fireSave?Math.max(fireSave,warded(b,element)?3:0,ward?.bonus??0):(warded(b,element)?3:0)+(ward?.bonus??0))+(school==="Illusionist"?wisdom(stat(b,"wisdom")).mind:0)+(a.system.identity.alignment.endsWith("E")?b.system.training.protection:0)+Number(shielded(b,x.rear));
  if(custom?.first){
   custom={...custom};
   if(["Command","Spook"].includes(name)&&undead(b))return say(b,name+" - undead are unaffected.");
@@ -1099,6 +1110,18 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
   }
   return points;
  }
+ if(name==="Vampiric Touch"){
+  const hp=a.system.resources.hitPoints;
+  const rolled=await dice(a,Math.max(1,Math.min(6,Math.floor(rank/2)))+"d6",name);
+  const previous=b.system.resources.hitPoints.value;
+  await deal(a,b,rolled,"magic",adjust);
+  const drained=Math.max(0,previous-Math.max(0,b.system.resources.hitPoints.value));
+  const heal=Math.min(drained,Math.max(0,hp.max-hp.value)),temporary=drained-heal;
+  if(heal)await adjust(a,a,heal);
+  if(temporary>(active(a,name)?.getFlag(ns,"temporary")??0))await grantSpell(a,a,name,name,[],60,"icons/svg/aura.svg",[],{temporary});
+  return report(heal+" HP restored, "+temporary+" excess HP (only the stronger pool applies).");
+ }
+ if(name==="Create Food & Water")return report("Food and water for "+rank*3+" people or "+rank+" horses. "+r.note);
  if(name==="Forget")return report("Erase the last "+(1+Math.floor(rank/3))+" minute(s) of memory. GM resolves the details.");
  if(name==="Trip"){
   if(!b.statuses?.has("prone"))await b.toggleStatusEffect("prone",{active:true});
@@ -1107,6 +1130,18 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
  if(r.mode==="record")return report(r.note);
  let rounds=r.rounds,note=r.note,kind=name;
  const changes=[],extra={};
+ if(name==="Protection From Fire"&&a.uuid===b.uuid){
+  extra.firePool=12*rank;
+  note="Normal fires ignored. Absorbs "+extra.firePool+" points of magical fire.";
+ }
+ if(name==="Magical Vestment"){
+  extra.baseAC=Math.max(1,5-Math.max(0,Math.floor((rank-5)/3)));
+  note="Base AC "+extra.baseAC+". "+note;
+ }
+ if(name==="Protection From Evil, 10' Radius")changes.push(add("training.protection",2));
+ if(name==="Hold Animal"||name==="Hold Undead")kind="paralyzed";
+ if(name==="Suggestion")kind="charm";
+ if(name==="Invisibility, 10' Radius")kind="Invisibility";
  if(name==="Barkskin"){
   if(worn(b,"armor")||active(b,"Armor"))return report("Incompatible armor.");
   extra.baseAC=6-Math.floor(rank/4);
@@ -1163,7 +1198,9 @@ async function secondEffect(a,b,action,r,save,guard,grantSpell){
   extra.pulse=0;
   note="Metal warms. Damage in rounds 2 through 6. Remove the effect if contact ends.";
  }
- await mark(kind,changes,rounds,extra);
+ const status={paralyzed:"paralysis",charm:"charmed",Invisibility:"invisible"}[kind];
+ if(status)await grantSpell(a,b,kind,name+" - "+a.name,changes,rounds,"icons/svg/aura.svg",[status],extra);
+ else await mark(kind,changes,rounds,extra);
  return report((rounds?rounds+" rounds. ":"")+note);
 }
 function heatProtected(b){

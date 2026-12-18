@@ -70,6 +70,10 @@ export const choices={
 };
 export function checkSecond(r,targets,rank,a){
  const n=targets.length,hd=b=>b.system.training.hd||b.system.identity.level;
+ if(["Flame Walk","Water Walk"].includes(r.second)&&n>Math.max(1,rank-4))throw Error("One recipient at level five, plus one per additional level.");
+ if(r.second==="Hold Animal"&&(n>4||targets.some(b=>b.system.training.creature==="Undead")))throw Error("Choose up to four animals.");
+ if(r.second==="Hold Undead"&&(n>3||targets.some(b=>b.system.training.creature!=="Undead")||targets.reduce((sum,b)=>sum+Number(hd(b)),0)>rank))throw Error("Select up to three undead within your caster level in HD.");
+ if(r.second==="Vampiric Touch"&&(targets.some(b=>b.uuid===a.uuid||b.system.training.creature==="Undead"||b.system.resources.hitPoints.value<=0||!b.system.resources.hitPoints.max)||!a.system.resources.hitPoints.max))throw Error("Choose another living target and set maximum HP.");
  if(["Forget","Irritation"].includes(r.second)&&n>4)throw Error("Choose up to four targets.");
  if(r.second==="Hypnotic Pattern"&&targets.reduce((sum,b)=>sum+hd(b),0)>24)throw Error("Choose up to 24 Hit Dice.");
  if(r.second==="Snake Charm"&&targets.reduce((sum,b)=>sum+b.system.resources.hitPoints.value,0)>a.system.resources.hitPoints.value)throw Error("The snakes exceed your HP limit.");
@@ -78,6 +82,12 @@ export function checkSecond(r,targets,rank,a){
 export function secondTarget(r,b,count){
  const name=r.second,int=score(b,"intelligence"),id=b.system.identity,hd=b.system.training.hd||id.level;
  const rule={...r};
+ if(name==="Hold Animal")rule.mod+=[0,-4,-2,-1,0][count];
+ if(name==="Hold Undead"&&/\b(skeletons?|zombies?|ghouls?)\b/i.test(b.name))rule.save="";
+ if(name==="Suggestion"){
+  if(b.system.training.creature==="Undead")return null;
+  rule.mod+=wisdom(score(b,"wisdom")).mind;
+ }
  if(name==="Scare"){
   if(hd>=6||b.system.training.creature==="Undead")return null;
   if(!/elf/i.test(id.race)&&!id.className.split("/").some(c=>classGroup(c)==="priest"))rule.save="";

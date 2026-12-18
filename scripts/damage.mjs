@@ -1,3 +1,4 @@
+import {fireProtection,fireBonus} from "./third-circle.mjs";
 import {warded} from "./second-circle.mjs";
 import {types,protections} from "./gear-wards.mjs";
 import {offerItemSave} from "./item-saves.mjs";
@@ -29,14 +30,24 @@ export function damageResult(b,amount,kind,bluntMagic=false){
  const keys=String(kind||"").split("/").filter(k=>Object.hasOwn(types,k));
  // Alternative weapon types use the most effective one, never cumulative multipliers.
  const {rates:gear}=protections(b);
- const effective=k=>Math.min(bluntMagic&&k==='B'&&!m?.immuneB?100:rate(m,k),gear[k]??Infinity,warded(b,k)?50:Infinity);
+ const effective=k=>Math.min(bluntMagic&&k==='B'&&!m?.immuneB?100:rate(m,k),gear[k]??Infinity,warded(b,k)||k==="fire"&&fireBonus(b)?50:Infinity);
  const key=keys.reduce((best,k)=>!best||effective(k)>effective(best)?k:best,"");
  const percent=effective(key);
  return {label:types[key]||"Untyped",percent,points:Math.floor(Math.max(0,amount)*percent/100)};
 }
 export async function deal(a,b,amount,kind,adjust,failedSave=false){
- const {label,percent,points}=damageResult(b,amount,kind);
+ let {label,percent,points}=damageResult(b,amount,kind);
  if(percent!==100)await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:a}),content:foundry.utils.escapeHTML(b.name+" - "+label+" "+amount+" x "+percent+"% = "+points+" damage")});
+ if(kind==="fire"&&points){
+  const ward=fireProtection(b),pool=ward?.getFlag("adnd2e-native","firePool");
+  if(pool){
+   const spent=Math.min(pool,points);
+   if(spent===pool)await ward.delete();
+   else await ward.setFlag("adnd2e-native","firePool",pool-spent);
+   points-=spent;
+   await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:a}),content:foundry.utils.escapeHTML(b.name+" - Protection From Fire absorbed "+spent+", "+(pool-spent)+" remaining.")});
+  }
+ }
  if(points)await adjust(a,b,-points,["fire","acid"].includes(kind)?points:0);
  if(failedSave&&points)try{await offerItemSave(b,kind)}catch(err){globalThis.ui?.notifications?.warn(err.message)}
  return points;

@@ -36,6 +36,7 @@ export function compileRule(raw,level){
  r.rounds=(number(r.base,0,9999)+number(r.per,0,999)*scaled)*Number(r.unit);
  if(r.second==="Flame Blade")r.rounds+=Math.floor(rank/2);
  if(r.second==="Melf's Acid Arrow")r.rounds+=Math.floor(rank/3);
+ if(r.second==="Call Lightning")r.value=(rank+2)+"d8";
  r.value=String(r.value??"").trim().toLowerCase().replaceAll("@level",String(scaled));
  if(!["record","mark","condition"].includes(r.mode)){
   check(/^(?:[1-9]\d?d[1-9]\d{0,2}([+-]\d{1,3})?|[+-]?\d{1,4})$/.test(r.value),"Use 2d6+1, @leveld6, 1d8+@level or a number.");
@@ -91,6 +92,7 @@ export async function configureRule(entry,rank,manual=false){
 
 export const stunDice=hp=>hp<=0||hp>90?null:hp<=30?"4d4":hp<=60?"2d4":"1d4";
 export const areaShapes={
+ "Call Lightning":["circle",10],"Invisibility, 10' Radius":["circle",10],"Protection From Evil, 10' Radius":["circle",10],
  "Stinking Cloud":["square",20],Scare:["circle",15],Web:["square",20],"Hypnotic Pattern":["square",30],"Hold Person":["square",20],
  "Color Spray":["wedge",20,20],Grease:["square",10],Entangle:["square",40],Bless:["square",50],Taunt:["circle",30],Hypnotism:["square",30],
  Fireball:["circle",20],Glitterdust:["square",20],Shout:["cone",30,10],

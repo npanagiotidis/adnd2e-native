@@ -1,3 +1,4 @@
+import {installThird} from "./third-circle.mjs";
 import {installSecond} from "./second-circle.mjs";
 // First-level catalog defaults. An explicit world rule takes precedence.
 import {catalog} from "./catalog.mjs";
@@ -12,6 +13,7 @@ function preset(level,kind,name,scope,note,base=0,per=0,options={}){
   category:"spell",save:"",mod:0,cap:0,time:/^\d+$/.test(time)?Number(time):0,casting:time,
   unit:1,base,per,note,...options}));
 }
+installThird(preset.bind(null,3));
 installSecond(preset.bind(null,2));
 const add=preset.bind(null,1);
 const w=(...args)=>add("wizard",...args),p=(...args)=>add("priest",...args);
@@ -73,7 +75,7 @@ export function firstRule(id){
  return typeof id==="string"?defaults.get(id.replace(/^ranger\./,"priest.")):undefined;
 }
 export function firstHint(r){
- const duration=[r.durationDie,r.rounds||null].filter(Boolean).join(" + ");
+ const duration=[r.durationScale?r.durationDie+" x "+r.durationScale:r.durationDie,r.rounds||null].filter(Boolean).join(" + ");
  return [r.note,duration&&duration+" rounds",r.casting&&!/^\d+$/.test(r.casting)&&"Casting time "+r.casting].filter(Boolean).join(" / ");
 }
 export function checkFirst(r,count,rank){
