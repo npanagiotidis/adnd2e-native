@@ -54,6 +54,7 @@ export function readingBlock(a){
 }
 export async function chooseScroll(i,dispatch){
  const spells=validate(i),a=i.actor;
+ check(!readingBlock(a),readingBlock(a));
  const options=spells.map((s,index)=>{
   const r=risk(a,s);
   const label="caster level "+s.rank+(r.chance?" / "+r.chance+"% risk":"");
@@ -61,7 +62,7 @@ export async function chooseScroll(i,dispatch){
  });
  const title=i.name,count=i.system.charges;
  const choice=await foundry.applications.api.DialogV2.prompt({
-  window:{title:"Read spell scroll"},
+  window:{title:"Read spell scroll / "+count+" remaining"},
   content:'<label>Spell<select name="entry">'+options.join("")+'</select></label><label><input type="checkbox" name="area"> Preview area from one target when supported</label><p>Requires light and speech. Reading consumes the selected spell even on failure or interruption.</p>',
   rejectClose:false,ok:{label:"Read",callback:(_,btn)=>({index:Number(btn.form.elements.entry.value),area:btn.form.elements.area.checked})}});
  if(!choice)return;

@@ -312,3 +312,11 @@
 .native-record .spell-entry dt{font-weight:bold}
 .native-record .spell-entry dd{margin:0}
 .native-record .spell-entry textarea{min-height:100px}
+
+/* Combat Assistant */
+#adnd2e-battle .bb-foe {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;opacity:.85}
+#adnd2e-battle .bb-entry small {min-width:0;overflow-wrap:anywhere}
+#adnd2e-battle .bb-repeat {height:auto;min-height:34px;white-space:normal;background:#b78a491c;border:1px solid #b78a49;font-weight:600}
+#adnd2e-battle .bb-casting {display:grid;gap:6px;border-top:1px solid #99846466;padding-top:8px}
+#adnd2e-battle .bb-casting select[data-spell-level] {flex:0 0 105px;min-width:0}
+#adnd2e-battle .bb-roll {font-variant-numeric:tabular-nums}

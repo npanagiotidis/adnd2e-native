@@ -1,7 +1,7 @@
 import {fireWard} from "./potions.mjs";
 import {drainLevel} from "./energy.mjs";
 import {deal,damageResult,weaponType} from "./damage.mjs";
-import {isMonster} from "./monster.mjs";
+import {isMonster,validDuration} from "./monster.mjs";
 import {tracked} from "./history.mjs";
 import {publishSaves} from "./area-saves.mjs";
 import {afflict,conditions,immune} from "./conditions.mjs";
@@ -13,10 +13,14 @@ const esc=s=>foundry.utils.escapeHTML(String(s));
 const gm=()=>game.user===game.users.activeGM;
 const whisper=content=>ChatMessage.create({whisper:[game.user.id],content:esc(content)});
 const valid=v=>/^(?:[1-9]\d?d[1-9]\d{0,2}(?:[+-]\d{1,3})?|[1-9]\d{0,3})$/.test(v);
+export function silverHit(b,weapon,ammo,natural=0){
+ const m=b?.system.monster;
+ return !!(m?.silverBypass&&(ammo??weapon)?.silvered&&m.minimumMagic>Math.max(0,weapon?.magicBonus||0,ammo?.magicBonus||0,natural));
+}
 export function immunity(b,weapon,ammo,natural=0,hasElements=false){
  if(!isMonster(b)||!b.system.monster)return "";
  const p=b.system.monster,bonus=Math.max(0,weapon?.magicBonus||0,ammo?.magicBonus||0,natural);
- if(p.minimumMagic>bonus)return "Requires +"+p.minimumMagic+" or better";
+ if(p.minimumMagic>bonus&&!silverHit(b,weapon,ammo,natural))return "Requires +"+p.minimumMagic+" or better"+(p.silverBypass?" or silver":"");
  const result=damageResult(b,1,weaponType(weapon,ammo));
  if(!hasElements&&result.percent===0)return "Immune to "+result.label+" (0%)";
  return "";
@@ -87,11 +91,14 @@ export async function breathDamage(a,b,dmg,ok,adjust,kind){
 export async function strikeEffect(a,b,row,api){
  if(!row?.effect||hp(b).value<=0)return;
  const key=row.effect,cat=conditions[key]?.[3]??"paralyzation";
+ const id=a.flags?.[ns]?.bestiaryId;
+ if(key==="disease"&&(b.system.training.creature==="Undead"||b.system.identity.className?.split("/").includes("Paladin")))return api.say(b,b.name+" - immune to disease");
+ if(key==="paralyzed"&&["ghoul-0-0","ghoul-0-1"].includes(id)&&b.system.identity.race==="Elf")return api.say(b,b.name+" - immune to ghoul paralysis");
  if(immune(b,key,"natural"))return api.say(b,b.name+" - immune to "+key);
  if(row.allowSave&&b.hasPlayerOwner&&api.stats){
   const {target,bonus}=api.stats(b,cat,row.saveMod);
   if(!target)return whisper("Missing "+cat+" save for "+b.name+". Resolve "+key+" manually.");
-  return publishSaves(a,row.name+" - "+key,[{state:"pending",uuid:b.uuid,name:b.name,category:cat,target,bonus,monsterStrike:row}]);
+  return publishSaves(a,row.name+" - "+key,[{state:"pending",uuid:b.uuid,name:b.name,category:cat,target,bonus,risk:key+(row.durationRoll?" / "+row.durationRoll+(row.durationTurns?" turns":" rounds"):""),monsterStrike:row}]);
  }
  const ok=row.allowSave?await api.save(b,cat,row.saveMod):false;
  if(ok!=null)await applyStrike(a,b,row,ok,api);
@@ -99,14 +106,20 @@ export async function strikeEffect(a,b,row,api){
 export async function applyStrike(a,b,row,ok,api){
  if(ok||hp(b).value<=0)return;
  const key=row.effect;
+ if(row.durationRoll&&key!=="energy"){
+  check(validDuration(row.durationRoll),"Invalid duration dice.");
+  const n=await api.dice(a,row.durationRoll,row.name+" - duration in "+(row.durationTurns?"turns":"rounds"));
+  row={...row,rounds:n*(row.durationTurns?10:1)};
+ }
  if(Object.hasOwn(conditions,key)){
   await afflict(b,{key,rounds:row.rounds,mode:"none",source:"natural",bonus:row.saveMod,fail:row.poisonDamage,success:"0"},{saving:api.save,...api});
   if(key==="paralyzed"&&!immune(b,key,"natural"))await api.interrupt(b);
   return;
  }
  if(key==="disease"){
-  await api.grant(a,b,"disease","Disease - "+a.name,[],row.rounds,"icons/svg/biohazard.svg");
-  await api.say(b,b.name+" - diseased");
+  const rot=["mummy-0-0","mummybog-0-0"].includes(a.flags?.[ns]?.bestiaryId);
+  await api.grant(a,b,"disease",(rot?"Mummy rot":"Disease")+" - "+a.name,[],row.rounds,"icons/svg/biohazard.svg",[],{mummyRot:rot});
+  await api.say(b,b.name+(rot?" - mummy rot. Cure Wounds blocked. GM tracks progression.":" - diseased"));
   return;
  }
  if(key==="energy"){
@@ -146,12 +159,19 @@ export async function monsterRound(combat,change,options,api){
   const a=c.actor,m=a?.system.monster;
   if(!isMonster(a)||c.defeated||!(m?.regen||m?.moraleAt))continue;
   await tracked(a,[],"Monster round "+round,async()=>{
-   if(!gm()||combat.round!==round||!combat.started||c.defeated||hp(a).value<=0||api.isDead(a))return;
+   if(!gm()||combat.round!==round||!combat.started||c.defeated||(!m.trollRegen&&hp(a).value<=0)||api.isDead(a))return;
    const same=m.tickCombat===combat.id,wasLow=same&&m.wasLow;
    if(same&&m.tickRound>=round)return;
-   const low=!!(m.moraleAt&&hp(a).max>0&&hp(a).value*100<=hp(a).max*m.moraleAt);
+   const low=!!(hp(a).value>0&&m.moraleAt&&hp(a).max>0&&hp(a).value*100<=hp(a).max*m.moraleAt);
    await a.update({"system.monster.tickCombat":combat.id,"system.monster.tickRound":round,"system.monster.wasLow":low});
    if(low&&!wasLow&&m.rout!==combat.id)await morale(a,api);
+   if(m.trollRegen&&hp(a).value<hp(a).max){
+    if(m.woundedCombat!==combat.id){
+     await a.update({"system.monster.woundedCombat":combat.id,"system.monster.woundedRound":round-1});
+     return;
+    }
+    if(round-m.woundedRound<3)return;
+   }
    const heal=Math.min(m.regen||0,hp(a).max-hp(a).value-(m.holyLoss||0)-(a.system.training.exposureLoss||0));
    if(heal>0)await api.adjust(a,a,heal,"regen");
   });

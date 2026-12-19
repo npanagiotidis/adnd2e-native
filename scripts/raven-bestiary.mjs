@@ -25,14 +25,23 @@ export function enrich(r,t,m){
  if(k==="zomblord")m.bloodless=false;
 }
 // Apply only the fields changed by this revision, preserving GM edits.
-export function patchFor(doc,r,actorData){
- const before=actorData(r,true).system,after=actorData(r).system;
+export function patchFor(doc,r,actorData,legacy=true){
+ const before=actorData(r,legacy).system,after=actorData(r).system;
  const update={_id:doc.id};
  function walk(old,next,current,path){
   for(const [k,v] of Object.entries(next)){
    const key=path+"."+k;
    if(v&&typeof v==="object"&&!Array.isArray(v)){walk(old?.[k],v,current?.[k],key);continue}
    if(JSON.stringify(old?.[k])===JSON.stringify(v))continue;
+   if(key==="system.monster.attacks"){
+    // Foundry fills schema defaults on read. Compare actual combat fields
+    // and leave a customized routine intact, even if only one row changed.
+    const defaults={speed:"",criticalKind:"",criticalSize:"",effect:"",allowSave:true,rounds:1,saveMod:0,poisonDamage:"0",drain:1,durationRoll:"",durationTurns:false};
+    const original=old[k].map(row=>({...defaults,...row}));
+    const rows=current?.[k];
+    if(rows?.length===original.length&&original.every((row,j)=>Object.entries(row).every(([field,value])=>(rows[j][field]??defaults[field])===value)))update[key]=v;
+    continue;
+   }
    const prior=old?.[k]??(path.endsWith(".damageRates")?100:typeof v==="boolean"?false:typeof v==="number"?0:"");
    if(current?.[k]===undefined||current[k]===prior)update[key]=v;
   }

@@ -78,7 +78,11 @@
 <label>Morale at HP % (0 = manual)<input type="number" min="0" max="100" data-field="monster.moraleAt" value="{{base.monster.moraleAt}}"></label>
 </div>
 <div class="row"><button type="button" data-cmd="monsterMorale">Check morale</button>{{#if monster.routed}}<strong>Retreating</strong><button type="button" data-cmd="rally">Rally</button>{{/if}}</div>
-<small>Checks once when entering low HP at the start of a round. Routed monsters flee. Move tokens manually. Regeneration requires positive HP.</small>
+<small>Checks once when entering low HP at the start of a round. Routed monsters flee. Move tokens manually. Standard regeneration requires positive HP.</small>
+<label><input type="checkbox" data-field="monster.trollRegen" {{#if base.monster.trollRegen}}checked{{/if}}> Troll regeneration (3-round delay, can recover at 0 HP or below)</label>
+<small>Fire and acid damage cannot regenerate. Mark slain trolls defeated to stop recovery.</small>
+<label><input type="checkbox" data-field="monster.silverBypass" {{#if base.monster.silverBypass}}checked{{/if}}> Silver bypasses minimum magic bonus</label>
+<label><input type="checkbox" data-field="monster.silverHalf" {{#if base.monster.silverHalf}}checked{{/if}}> Half physical damage when bypassing with silver</label>
 <div class="pair">
 <label>Minimum magic bonus to hit<input type="number" min="0" max="10" data-field="monster.minimumMagic" value="{{base.monster.minimumMagic}}"></label>
 <label>Natural attacks count as +<input type="number" min="0" max="10" data-field="monster.naturalMagic" value="{{base.monster.naturalMagic}}"></label>
@@ -116,6 +120,8 @@
 <label>Rounds<input type="number" min="0" max="9999" data-index="{{@index}}" data-strike="rounds" value="{{rounds}}"></label>
 <label>Save modifier<input type="number" min="-99" max="99" data-index="{{@index}}" data-strike="saveMod" value="{{saveMod}}"></label></div>
 {{#if effect}}<div class="row">
+<label>Duration dice (overrides rounds)<input data-index="{{@index}}" data-strike="durationRoll" placeholder="e.g. 1d6+2" value="{{durationRoll}}"></label>
+<label><input type="checkbox" data-index="{{@index}}" data-strike="durationTurns" {{#if durationTurns}}checked{{/if}}> Roll in turns</label>
 <label><input type="checkbox" data-index="{{@index}}" data-strike="allowSave" {{#if allowSave}}checked{{/if}}>Allow saving throw</label>
 {{#if poison}}<label>Poison damage on failure<input data-index="{{@index}}" data-strike="poisonDamage" value="{{poisonDamage}}"></label>{{/if}}
 {{#if draining}}<label>Drain amount<input type="number" min="1" max="25" data-index="{{@index}}" data-strike="drain" value="{{drain}}"></label>{{/if}}

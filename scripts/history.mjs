@@ -4,7 +4,7 @@ import {dismissGroup} from "./companions.mjs";
 const ns="adnd2e-native";
 import {queue} from "./queue.mjs";
 export {queue};
-const fields=["training.energyLoss","training.hitDiceLog","training.fixedHP","identity.level","identity.className","identity.experience","identity.paths","identity.rankApproval","identity.dual","combat.thac0","combat.saves","resources.hitPoints.max","training.exposureLoss","monster.holyLoss","monster.tickCombat","monster.tickRound","monster.wasLow","monster.rout","magic.focus","training.reactionRound","training.reactions","training.exceptional","magic.known","magic.schools","training.initialCon","training.revived","training.conLoss","training.failedRevival","training.bedDays","resources.hitPoints.value","training.round","training.strikes","training.used","training.weekly","training.song","training.magicalYears","magic.prepared"];
+const fields=["training.energyLoss","training.hitDiceLog","training.fixedHP","identity.level","identity.className","identity.experience","identity.paths","identity.rankApproval","identity.dual","combat.thac0","combat.saves","resources.hitPoints.max","training.exposureLoss","monster.holyLoss","monster.woundedCombat","monster.woundedRound","monster.tickCombat","monster.tickRound","monster.wasLow","monster.rout","magic.focus","training.reactionRound","training.reactions","training.exceptional","magic.known","magic.schools","training.initialCon","training.revived","training.conLoss","training.failedRevival","training.bedDays","resources.hitPoints.value","training.round","training.strikes","training.used","training.weekly","training.song","training.magicalYears","magic.prepared"];
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function snapshot(a){
  const data=a.toObject().system;

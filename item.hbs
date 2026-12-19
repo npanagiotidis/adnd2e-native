@@ -56,12 +56,14 @@
 {{#if artifact.curse}}<strong>{{#if artifact.bound}}Bound{{else}}Cursed on equip{{/if}}</strong>{{#if artifact.bound}}<button type="button" data-artifact="release">Release wearer</button>{{/if}}<button type="button" data-artifact="lift">Permanently lift binding</button>{{/if}}
 {{/if}}
 {{#if artifact.hidden}}{{#if s.identifyClues}}<p><strong>Known properties</strong> &middot; {{s.identifyClues}}</p>{{/if}}{{/if}}
+{{#each artifact.automation}}<p><small>{{this}}</small></p>{{/each}}
 {{#if artifact.power}}<p>{{artifact.power}}</p>{{/if}}
 {{#if artifact.charged}}
-<p>Charges {{s.charges}} / {{s.chargeMax}} &middot; Cost {{s.chargeCost}}</p>
+<p>Charges {{s.charges}} / {{s.chargeMax}} &middot; Default cost {{s.chargeCost}}</p>
 <div class="row">{{#if artifact.canUse}}<button type="button" data-artifact="use">Activate</button>{{/if}}
-{{#if artifact.gm}}<button type="button" data-artifact="refill">Recharge fully</button>{{/if}}</div>
-<small>Activation spends charges and posts the power to chat. Resolve its effect separately.</small>
+{{#if artifact.manual}}<button type="button" data-artifact="manual-device">Manual power</button>{{/if}}
+{{#if artifact.refill}}<button type="button" data-artifact="refill">Recharge fully</button>{{/if}}</div>
+
 {{/if}}
 {{/if}}
 {{#if masked}}<p>Weight {{s.weight}} lb &middot; Quantity {{s.quantity}}</p><p>Cast Identify from your spell list or ask the GM.</p>{{else}}
@@ -69,7 +71,7 @@
 <div class="pair"><label>Quantity<input type="number" min="0" data-key="quantity" value="{{s.quantity}}"></label>
 <label>Weight (lb)<input type="number" min="0" step="any" data-key="weight" value="{{s.weight}}"></label></div>
 <label>Unit value (cp)<input type="number" step="any" min="0" data-key="price" value="{{s.price}}"></label>
-{{#if editKind}}<label>Damage / critical type<select data-key="kind">{{#each kinds}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+{{#if editKind}}<label><input type="checkbox" data-key="silvered" {{#if s.silvered}}checked{{/if}}> Silvered weapon or ammunition</label><label>Damage / critical type<select data-key="kind">{{#each kinds}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
 {{#if showElements}}
 <h2>Extra damage</h2>
 <label><input type="checkbox" data-key="elementsActive" {{#if s.elementsActive}}checked{{/if}}> Active on hit</label>

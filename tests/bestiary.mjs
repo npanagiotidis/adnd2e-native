@@ -49,7 +49,7 @@ globalThis.Hooks={once:(hook,fn)=>{assert.equal(hook,"ready");ready=fn}};
 globalThis.ui={notifications:{info(){},warn:assert.fail}};
 globalThis.foundry={documents:{collections:{CompendiumCollection:{createCompendium:async meta=>{
  assert.equal(meta.type,"Actor");assert.equal(meta.ownership.PLAYER,"NONE");assert.equal(packs.size,0);
- const pack={collection:"world."+meta.name,documentName:"Actor",folders:{contents:folders},getIndex:async()=>docs};
+ const pack={collection:"world."+meta.name,documentName:"Actor",folders:{contents:folders},getIndex:async()=>docs,getDocuments:async q=>docs.filter(d=>q._id.$in.includes(d.id))};
  packs.set(pack.collection,pack);return pack;
 }}}}};
 globalThis.CONFIG={Folder:{documentClass:{createDocuments:async rows=>{
@@ -57,7 +57,7 @@ globalThis.CONFIG={Folder:{documentClass:{createDocuments:async rows=>{
 }}},Actor:{documentClass:{createDocuments:async(rows,opts)=>{
  assert.ok(packs.has(opts.pack));
  if(fail&&docs.length){fail=false;throw Error("simulated disconnect")}
- docs.push(...rows);return rows;
+ for(const r of rows)r.id=r.flags[ns].bestiaryId;docs.push(...rows);return rows;
 }}}};
 registerBestiary();
 await ready();assert.equal(packs.size,0);
@@ -65,7 +65,7 @@ game.user=gm;
 await assert.rejects(setupBestiary(),/disconnect/);
 assert.equal(state,"creating");assert.equal(docs.length,40);
 await Promise.all([setupBestiary(),setupBestiary()]);
-assert.equal(state,"complete081");
+assert.equal(state,"complete096");
 assert.equal(folders.length,77);
 assert.equal(docs.length,data.length);
 assert.equal(new Set(docs.map(d=>d.flags[ns].bestiaryId)).size,docs.length);

@@ -158,6 +158,8 @@ class AdndNpcData extends AdndCharacterData {
    xp:integer(0,{min:0}),xpAdjustment:integer(0,{min:0,max:100}),
    regen:integer(0,{min:0,max:9999}),moraleAt:integer(0,{min:0,max:100}),rout:text(),tickCombat:text(),tickRound:integer(),wasLow:new fields.BooleanField({initial:false}),
    turnAs:text(),holyLoss:integer(0,{min:0}),holyImmune:new fields.BooleanField({initial:false}),
+   silverBypass:new fields.BooleanField({initial:false}),silverHalf:new fields.BooleanField({initial:false}),
+   trollRegen:new fields.BooleanField({initial:false}),woundedCombat:text(),woundedRound:integer(),
    minimumMagic:integer(0,{min:0,max:10}),naturalMagic:integer(0,{min:0,max:10}),
    damageRates:new fields.SchemaField(Object.fromEntries(Object.keys(damageTypes).map(k=>[k,integer(100,{min:0,max:200})]))),breathType:text(),
    immuneB:new fields.BooleanField({initial:false}),immuneP:new fields.BooleanField({initial:false}),immuneS:new fields.BooleanField({initial:false}),
@@ -165,6 +167,7 @@ class AdndNpcData extends AdndCharacterData {
    bloodless:new fields.BooleanField({initial:false}),ignoreInjury:new fields.BooleanField({initial:false}),
    overrideXP:new fields.BooleanField({initial:false}),rollOnDrop:new fields.BooleanField({initial:false}),
    attacks:new fields.ArrayField(new fields.SchemaField({
+    durationRoll:text(),durationTurns:new fields.BooleanField({initial:false}),
     poisonDamage:text("0"),allowSave:new fields.BooleanField({initial:true}),drain:integer(1,{min:1,max:25}),criticalKind:text(),criticalSize:text(),effect:text(),rounds:integer(1,{min:0,max:9999}),saveMod:integer(0,{min:-99,max:99}),
     name:text("Natural attack"),speed:text(),damage:text("1d6"),count:integer(1,{min:1,max:12}),bonus:integer(0,{min:-50,max:50})
    }),{initial:[]}),special:text(),
@@ -185,7 +188,7 @@ class AdndItemData extends foundry.abstract.TypeDataModel {
       elements:new fields.SchemaField(Object.fromEntries(elements.map(k=>[k,text()]))),
       elementsActive:new fields.BooleanField({initial:true}),
       description: new fields.HTMLField({ initial: "" }),
-      price:new fields.NumberField({initial:0,min:0,required:true}),size:text(),kind:text(),proficiency:text(),magicBonus:integer(0,{min:0}),speed:integer(0,{min:0}),
+      price:new fields.NumberField({initial:0,min:0,required:true}),size:text(),kind:text(),proficiency:text(),silvered:new fields.BooleanField({initial:false}),magicBonus:integer(0,{min:0}),speed:integer(0,{min:0}),
       underwater:new fields.BooleanField({initial:false}),reach:integer(0,{min:0}),ranges:text(),ammo:text(),shield:text(),damageLarge:text(),twoHands:new fields.BooleanField({initial:false}),
       strBow:new fields.BooleanField({initial:false}),category:text(),notes:text(),damageRoll:text("1d6"),armorValue:integer(10),attackBonus:integer(),damageBonus:integer(),
       quantity: integer(1, { min: 0 }),

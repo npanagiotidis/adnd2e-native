@@ -145,6 +145,16 @@ export async function adjust(a,b,amount,source=""){
  const delta=amount>0?Math.max(0,Math.min(hp.max-hp.value,amount)):amount;
  const previous=hp.value;
  const patch={"system.resources.hitPoints.value":previous+delta};
+ const m=b.system.monster;
+ if(m?.trollRegen&&delta){
+  if(previous+delta>=hp.max){
+   patch["system.monster.woundedCombat"]="";
+   patch["system.monster.woundedRound"]=0;
+  }else if(delta<0&&game.combat?.started&&(previous>=hp.max||m.woundedCombat!==game.combat.id)){
+   patch["system.monster.woundedCombat"]=game.combat.id;
+   patch["system.monster.woundedRound"]=game.combat.round;
+  }
+ }
  const holy=b.system.monster?.holyLoss||0;
  const loss=b.system.training.exposureLoss||0;
  const excluded=typeof source==="number"?source:0;
@@ -323,7 +333,7 @@ function identify(a,x){
  requireThat(x.name==="Awaken"||Object.hasOwn(powerClass,x.name)&&has(a,powerClass[x.name]),"Class ability unavailable.");
  return {name:x.name,rank:classLevel(a,powerClass[x.name]),cost:x.name==="Lay on Hands"?"hands":null};
 }
-export async function dispatch(a,x,area=false){
+export async function dispatch(a,x,area=false,attackTarget=null){
  const action=identify(a,x);
  if(x.scroll){
   const reason=readingBlock(a)||castingBlock(a,{components:"V"},action.name);
@@ -336,7 +346,7 @@ export async function dispatch(a,x,area=false){
  }
  const previewArea=area||conductive(a,action.name);
  if(previewArea&&submerged(a))checkWaterTarget(a,Array.from(game.user.targets)[0]);
- const targets=x.breath?await aimBreath(a):previewArea?await areaTargets(a,action.name,action.rank):Array.from(game.user.targets);
+ const targets=x.breath?await aimBreath(a):previewArea?await areaTargets(a,action.name,action.rank):attackTarget&&action.name==="Attack"?[attackTarget]:Array.from(game.user.targets);
  if(!targets)return;
  if(action.name==="Cure Blindness or Deafness"){
   const condition=await foundry.applications.api.DialogV2.prompt({
@@ -1025,6 +1035,7 @@ async function finishEffect(a,b,action,x,custom,area,missiles,charm,schoolMod,gu
   return applied;
  }
  if(Object.hasOwn(cures,name)){
+  if(name!=="Heal"&&active(b,"disease")?.getFlag(ns,"mummyRot"))return say(b,"Mummy rot blocks Cure Wounds. Cure the disease first.");
   if(undead(b))return say(b,"Undead · no healing");
   const amount=cures[name]?await dice(a,cures[name],name):Math.max(0,b.system.resources.hitPoints.max-b.system.resources.hitPoints.value-await dice(a,"1d4","Heal · remaining damage"));
   if(name==="Heal")await cureHidden(b);

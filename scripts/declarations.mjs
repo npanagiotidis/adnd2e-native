@@ -20,7 +20,12 @@ const state=b=>b?.started&&b.getFlag?.(ns,"roundState");
 const check=(v,msg)=>{if(!v)throw Error(msg)};
 const warn=e=>ui.notifications.warn(e.message);
 const times={"Dispel Magic":3,"Silence, 15' Radius":5,"Shout":4,"Fire Storm":7,"Power Word, Stun":1,"Glitterdust":2,"Hold Monster":5,"Ice Storm":4,"Burning Hands":1,"Cone of Cold":5,"Flame Strike":8,"Fear":4,"Magic Missile":1,"Shield":1,"Sleep":1,"Charm Person":1,"Invisibility":2,"Mirror Image":2,"Blur":2,"Haste":3,"Slow":3,"Fireball":3,"Lightning Bolt":3,"Cure Light Wounds":5,"Cure Serious Wounds":7,"Cure Critical Wounds":8,"Heal":9};
-function gear(a,x){
+export function castingTime(id,name){
+ const r=ruleFor(id);
+ const value=(name==="Remove Curse"?(id.startsWith("wizard.")?4:6):name==="Dispel Magic"&&!id.startsWith("wizard.")?6:times[name])??((r?.first||r?.second)&&!r.time?undefined:r?.time);
+ return Number.isInteger(value)&&value>=0&&value<=99?value:undefined;
+}
+export function gear(a,x){
  if(a.system.training.transformed)return "natural";
  const main=worn(a,"weapon"),ammo=worn(a,"ammo"),off=x.technique==="dual"?a.items.get(x.offhand):null;
  const ids=[main?.id,ammo?.id].join("/");
@@ -46,6 +51,7 @@ export async function prepare(a,x,name){
   check(c&&state(game.combat)?.open,"Declare First Aid during the declaration phase with a combatant.");
   return {name,declare:state(game.combat).key,time:0};
  }
+ if(x.quickCast)check(x.id&&state(game.combat)?.open&&state(game.combat).key===x.quickCast&&member(a),"Round changed. Choose Cast again.");
  if(!(x.id||name==="Attack"||name==="Other")||!member(a))return x;
  const s=state(game.combat);
  check(game.users.activeGM,"An active GM is required.");
@@ -53,12 +59,17 @@ export async function prepare(a,x,name){
  if(x.potion&&name==="Other"&&!x.id)return {name,potion:x.potion,declare:s.key,time:0};
  if(x.stand&&name==="Other"&&!x.id)return {name,stand:true,declare:s.key,time:0,label:"Stand Up"};
  if(x.retreat&&name==="Other"&&["Flee","Withdraw"].includes(x.retreat))return {...x,declare:s.key,time:0,label:x.retreat};
+ if(x.quickCast){
+  const time=castingTime(x.id,name);
+  check(time!=null,"Casting time changed. Choose Cast again.");
+  return {...x,declare:s.key,time,label:""};
+ }
  let time=0,label="";
  if(x.id||name==="Other"){
   const result=await foundry.applications.api.DialogV2.prompt({
    window:{title:"Declare · "+name},
    content:(x.id?"<p>Enter the numeric casting time. For longer spells agree a modifier with the GM.</p>":'<label>Action<input name="description" maxlength="60" required></label>')+
-    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?(name==="Remove Curse"?(x.id.startsWith("wizard.")?4:6):name==="Dispel Magic"&&!x.id.startsWith("wizard.")?6:times[name])??((ruleFor(x.id)?.first||ruleFor(x.id)?.second)&&!ruleFor(x.id).time?"":ruleFor(x.id)?.time)??"":0)+'"></label>',
+    '<label>'+(x.id?"Casting time":"Modifier")+'<input type="number" name="modifier" min="'+(x.id?0:-99)+'" max="99" required value="'+(x.id?castingTime(x.id,name)??"":0)+'"></label>',
    ok:{label:"Declare",callback:(_,btn)=>{const f=btn.form.elements;return [f.modifier.valueAsNumber,f.description?.value.trim()??""]}},rejectClose:false});
   if(!result)return null;
   [time,label]=result;
@@ -112,6 +123,7 @@ export function route(a,x,tokens,name,author,resolve){
   if(s.open)return queue(async()=>{
    check(x.declare===s.key&&state(b)?.open&&state(b).key===s.key&&!c.defeated,"Declaration closed or combatant defeated.");
    check(!unable(c),"Unable to act.");
+   if(x.quickCast)check(x.id&&x.quickCast===s.key&&x.time===castingTime(x.id,name),"Casting time or round changed.");
    check(!plan(c),"Already declared. Ask the GM to clear it first.");
    check(tokens.every(t=>(t.document??t).parent?.id===(b.scene??canvas.scene)?.id),"Target in another scene.");
    if(name==="First Aid")checkAid(a,tokens);
@@ -227,8 +239,9 @@ export async function begin(b,resolve){
   check(gm()&&s?.open,"Declarations are closed.");
   const updates=initiatives(b);
   check(updates.some(u=>u.initiative!=null),"Declare at least one action first.");
-  if(b.turns.some(c=>c.actor&&!c.defeated&&!unable(c)&&!plan(c))){
-   const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Missing declarations"},content:"<p>Place undeclared combatants last for manual actions?</p>",rejectClose:false});
+  const missing=b.turns.filter(c=>c.actor&&!c.defeated&&!unable(c)&&!plan(c));
+  if(missing.length){
+   const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Missing declarations"},content:"<p>Place these combatants last for manual actions?</p><ul>"+missing.map(c=>"<li>"+foundry.utils.escapeHTML(c.name)+"</li>").join("")+"</ul>",defaultYes:false,rejectClose:false});
    if(!ok)return;
   }
   check(state(b)?.key===s.key,"Round changed.");

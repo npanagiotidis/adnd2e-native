@@ -128,7 +128,7 @@ export function preparedSpell(a,id){
  return view.books.flatMap(b=>b.levels).flatMap(l=>l.prepared).find(s=>s.id===id);
 }
 const busy=new Set();
-export async function spellAction(a,cmd,id,damage,school,rear=false){
+export async function spellAction(a,cmd,id,damage,school,rear=false,quickCast=null){
  if(!a.isOwner||busy.has(a.uuid))return;
  busy.add(a.uuid);
  try{
@@ -177,7 +177,7 @@ export async function spellAction(a,cmd,id,damage,school,rear=false){
   if(cmd==="configure"&&game.user.isGM&&!automatic(spell.name))return await configureRule(spell,sourceSpell(a,spell.kind));
   if(cmd==="unprepare"&&m.open)return await update({prepared});
   if(!["cast","area","counter"].includes(cmd)||m.open||view.over)throw Error("Finish preparation before casting.");
-  return await dispatch(a,{id,damage,rear,counter:cmd==="counter"},cmd==="area");
+  return await dispatch(a,{id,damage,rear,counter:cmd==="counter",...(quickCast?{quickCast}:{})},cmd==="area");
  }finally{busy.delete(a.uuid)}
 }
 

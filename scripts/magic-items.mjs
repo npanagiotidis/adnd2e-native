@@ -1,9 +1,10 @@
+import {weaponHint} from "./weapon-powers.mjs";
 import {editWards} from "./gear-wards.mjs";
 import {bonusSummary,editBonuses} from "./equip-bonuses.mjs";
 import {managedArt,currentArt} from "./magic-art.mjs";
-import {readyPotion,planPotion,drink,registerPotions} from "./potions.mjs";
+import {potionHint,readyPotion,planPotion,drink,registerPotions} from "./potions.mjs";
 import {spellScroll,chooseScroll} from "./scrolls.mjs";
-import {canActivate,chooseDevice,approveDevice,planDevice,activateDevice} from "./devices.mjs";
+import {devicePowers,canActivate,chooseDevice,approveDevice,planDevice,activateDevice} from "./devices.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native";
 const esc=s=>foundry.utils.escapeHTML(String(s));
@@ -99,20 +100,37 @@ export async function resolveCurse(b,choice){
  }
  return b.name+" - Remove Curse had no effect.";
 }
+function hints(i){
+ if(concealed(i))return [];
+ const lines=[],s=i.system;
+ const weapon=weaponHint(i);
+ if(weapon)lines.push(weapon);
+ if(s.chargeMax>0){
+  const powers=devicePowers(i),potion=potionHint(i);
+  if(spellScroll(i))lines.push("Read one spell. The selected entry is erased even on failure or interruption.");
+  else if(potion)lines.push(potion);
+  else if(powers.length)for(const p of powers)lines.push(p.name+" / "+p.cost+" charge"+(p.cost===1?"":"s")+(s.charges<p.cost?" (insufficient)":""));
+  else lines.push("Manual effect. Activation spends charges and posts the power to chat.");
+  if(s.ground||s.bag||s.quantity!==1)lines.push("Pick up and unpack one item to activate.");
+  else if(!canActivate(i))lines.push("Insufficient charges.");
+ }
+ return lines;
+}
+const isDevice=i=>i.type==="equipment"&&!concealed(i)&&/^(Wand|Staff|Rod) of /i.test(i.name);
 export function magicView(i){
  if(!eligible(i))return null;
  const gm=game.user.isGM,s=i.system,hidden=concealed(i),record=secret(i);
  const charged=!hidden&&s.chargeMax>0;
- const bonuses=bonusSummary(i);
- return {gm,hidden,charged,bonuses,power:hidden?"":s.power,canUse:charged&&!!i.actor&&i.isOwner&&canActivate(i),
-  trueName:record?.name,curse:gm&&!!(s.cursed||record?.hidden?.cursed),bound:bound(i)||!!(s.equipped&&record?.hidden?.cursed),visible:gm||charged||hidden||s.power||!!bonuses};
+ const bonuses=bonusSummary(i),automation=hints(i);
+ return {gm,hidden,charged,bonuses,automation,refill:gm&&!spellScroll(i),manual:gm&&isDevice(i)&&!!i.actor&&s.charges>0&&!s.bag&&!s.ground&&s.quantity===1,power:hidden?"":s.power,canUse:charged&&!!i.actor&&i.isOwner&&canActivate(i),
+  trueName:record?.name,curse:gm&&!!(s.cursed||record?.hidden?.cursed),bound:bound(i)||!!(s.equipped&&record?.hidden?.cursed),visible:gm||automation.length>0||charged||hidden||s.power||!!bonuses};
 }
 export async function conceal(i,alias){
  check(active()&&eligible(i)&&!concealed(i),"Active GM only. Check identification.");
  alias=alias.trim();
  check(alias&&alias!==i.name&&alias.length<=100,"Choose a different public name.");
- const id=await recordMagic(i);
- await i.update({...(managedArt(i.img)?{img:"icons/svg/item-bag.svg"}:{}),name:alias,"system.equipBonuses":"","system.secretId":id,"system.identifyClues":"","system.power":"","system.notes":"","system.description":""});
+ const id=await recordMagic(i,true);
+ await i.update({...(managedArt(i.img)?{img:"icons/svg/item-bag.svg"}:{}),name:alias,"system.charges":0,"system.chargeMax":0,"system.chargeCost":1,"system.cursed":bound(i),"system.equipBonuses":"","system.secretId":id,"system.identifyClues":"","system.power":"","system.notes":"","system.description":""});
 }
 export async function magicJournal(){
  check(active(),"Active GM required.");
@@ -194,8 +212,9 @@ async function activate(i,user,expected,req,approved){
    roll=await new Roll(formula).evaluate();
    check(actor.items.get(i.id)===i&&i.system.charges===expected&&!concealed(i)&&!i.system.ground&&!i.system.bag&&actor.system.resources.hitPoints.value===before&&!api.isDead(actor),"Item or HP changed. Try again.");
   }
-  const left=s.charges-(plan?.p.cost??s.chargeCost);
-  const content="<b>"+esc(i.name)+"</b> - "+esc(i.actor.name)+"<br>"+esc(plan?plan.p.name+" / "+plan.targets.map(b=>b.name).join(", "):s.power||"Activated")+"<br>Charges "+left+" / "+s.chargeMax;
+ const cost=plan?.p.cost??s.chargeCost;
+  const left=s.charges-cost;
+  const content="<b>"+esc(i.name)+"</b> - "+esc(i.actor.name)+"<br>"+esc(plan?plan.p.name+" / "+plan.targets.map(b=>b.name).join(", "):s.power||"Activated")+"<br>Charges "+left+" / "+s.chargeMax+" (spent "+cost+")";
   if(potion)return drink(i,potion,api,expected,left,content);
   await i.update({...plan?.patch,"system.charges":left});
   check(i.system.charges===left,"Charge update cancelled.");
@@ -268,7 +287,7 @@ export async function prepareStudy(a,rank,rows,scroll){
 async function clue(i,title){
  const key=i.system.secretId,r=secret(i);
  check(active()&&r?.name,"Missing GM record.");
- const details=[r.name,r.power,r.notes,r.description,r.hidden?.cursed||i.system.cursed?"Cursed":"",i.system.identifyClues].filter(Boolean).map(s=>"<p>"+esc(s)+"</p>").join("");
+ const details=[r.name,r.hidden?.chargeMax?"Charges "+r.hidden.charges+" / "+r.hidden.chargeMax:"",r.power,r.notes,r.description,r.hidden?.cursed||i.system.cursed?"Cursed":"",i.system.identifyClues].filter(Boolean).map(s=>"<p>"+esc(s)+"</p>").join("");
  const text=await dialog({window:{title},content:"<strong>GM reference only</strong>"+details+
   '<label>New clue visible on the item<textarea name="clue" maxlength="400" placeholder="Describe one property without exact bonuses or charges"></textarea></label>',
   ok:{label:"Share clue",callback:(_,btn)=>btn.form.elements.clue.value.trim()}});
@@ -301,6 +320,24 @@ export async function resolveStudy(a,study,author){
   }
  }
 }
+async function manualDevice(i){
+ const expected=i.system.charges,name=i.name,actor=i.actor;
+ check(isDevice(i)&&actor&&expected>0,"Select a charged wand, rod or staff.");
+ const result=await dialog({window:{title:"Manual power / "+name},content:
+  '<p>Resolve the effect manually. Only the charge cost is applied.</p><label>Power<input name="label" required maxlength="100"></label>'+
+  '<label>Charges out of '+expected+'<input type="number" step="1" name="cost" required min="1" max="'+expected+'" value="'+i.system.chargeCost+'"></label>',
+  ok:{label:"Spend charges",callback:(_,btn)=>({label:btn.form.elements.label.value.trim(),cost:btn.form.elements.cost.valueAsNumber})}});
+ if(!result)return;
+ const {label,cost}=result;
+ return queue(async()=>{
+  check(active()&&isDevice(i)&&i.name===name&&i.actor===actor&&actor.items.get(i.id)===i&&i.system.charges===expected&&!i.system.bag&&!i.system.ground&&i.system.quantity===1,"Device changed. Check the item.");
+  check(label&&label.length<=100&&Number.isInteger(cost)&&cost>0&&cost<=expected,"Check the power and charge cost.");
+  const left=expected-cost;
+  await i.update({"system.charges":left});
+  check(i.system.charges===left,"Charge update cancelled.");
+  await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor}),content:esc(actor.name+" / "+name+" / "+label+" (manual) - Charges "+left+" / "+i.system.chargeMax+" (spent "+cost+")")});
+ });
+}
 export async function magicAction(i,action){
  check(eligible(i),"Select an item.");
  if(action==="use"){
@@ -313,6 +350,7 @@ export async function magicAction(i,action){
   return ChatMessage.create({whisper:[gm.id],content:"Activate "+esc(i.name),flags:{[ns]:{useMagic:{actor:i.actor.uuid,id:i.id,expected,...device}}}});
  }
  check(active(),"Use the active GM for item changes.");
+ if(action==="manual-device")return manualDevice(i);
  if(action==="equip-wards")return editWards(i);
  if(action==="equip-bonuses")return editBonuses(i);
  if(action==="setup")return setup(i);
@@ -327,7 +365,7 @@ export async function magicAction(i,action){
   if(action==="identify")return identifyItem(i);
   if(action==="release")return releaseWearer(i);
   if(action==="lift")return liftPermanently(i);
-  if(action==="refill"&&i.system.chargeMax>0)return i.update({"system.charges":i.system.chargeMax});
+  if(action==="refill"&&!concealed(i)&&!spellScroll(i)&&i.system.chargeMax>0)return i.update({"system.charges":i.system.chargeMax});
   throw Error("Unknown item action.");
  });
 }
@@ -362,7 +400,7 @@ export function registerMagicItems(options={}){
   for(const [k,v] of Object.entries(change))if(k.startsWith("system."))s[k.slice(7)]=v;
   if(!game.user.isGM&&concealed(i)&&"name" in change&&change.name!==i.name)return false;
   if(!game.user.isGM&&"name" in change&&change.name!==i.name&&(spellScroll(i)||spellScroll({type:i.type,system:i.system,name:change.name})))return false;
-  if(!game.user.isGM&&["cursed","equipBonuses","relicId","mindId","secretId","scribeId","inscription","chargeMax","charges","chargeCost","power"].some(k=>k in s))return false;
+  if(!game.user.isGM&&["silvered","cursed","equipBonuses","relicId","mindId","secretId","scribeId","inscription","chargeMax","charges","chargeCost","power"].some(k=>k in s))return false;
   if(concealed(i)&&s.equipped===true&&!i.system.equipped&&!active())return false;
   const release=active()&&options.releaseBinding===true&&s.equipped===false&&s.cursed===true;
   if(bound(i)&&((s.equipped===false&&!release)||s.ground||s.bag||s.quantity===0))return false;

@@ -7,7 +7,7 @@ import {mountedAttack} from "./mounts.mjs";
 import {waterAttack} from "./underwater.mjs";
 import {marchPenalty} from "./travel.mjs";
 import {deal,dealWeapon,weaponType,elementalDice,damageResult} from "./damage.mjs";
-import {immunity} from "./monster-auto.mjs";
+import {immunity,silverHit} from "./monster-auto.mjs";
 import {battlefield,missileTarget,provokeAction} from "./battlefield.mjs";
 import {injuryFor} from "./injuries.mjs";
 import {criticalHit,injuryPlan,resolveFumble} from "./criticals.mjs";
@@ -92,7 +92,8 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const load=a.system.combat.loadHit??0;
  const fatigue=marchPenalty(a);
  const mounted=mountedAttack(a,target,projectile);
- const extra=(fourthEffect(b,"Improved Invisibility")&&!fourthEffect(a,"True Seeing")?-4:0)+Number(!!resolved?.shillelagh)+mounted.hit+(water?.hit??0)+fatigue+field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)+(resolved?.ammo?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
+ const boost=resolved?.boost??0;
+ const extra=boost+(fourthEffect(b,"Improved Invisibility")&&!fourthEffect(a,"True Seeing")?-4:0)+Number(!!resolved?.shillelagh)+mounted.hit+(water?.hit??0)+fatigue+field.hit+tactics.hit+load+training.hit+ability.hit+a.system.training.attack+(gear?.system.attackBonus??0)+(gear?.system.magicBonus??0)+(resolved?.ammo?.system.magicBonus??0)-defense+attackMod(a,b,category,x.kind||b?.system.training.creature,x.mode)+auraPenalty(a,x.mode);
  const roll=await new Roll("1d20 + ("+(x.bonus+extra)+")").evaluate();
  const natural=roll.dice[0].total,needed=a.system.combat.thac0-ac;
  const critical=criticalHit(natural,roll.total,needed);
@@ -111,10 +112,10 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  if(schedule.combat&&!x.extra)await a.update({"system.training.round":schedule.key,"system.training.strikes":schedule.used+1});
  for(const e of a.effects.filter(e=>e.active&&e.getFlag("adnd2e-native","kind")==="Invisibility"))await e.delete();
  const speaker=ChatMessage.getSpeaker({actor:a});
- await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML(mounted.label+(field.label||'')+(context.label?context.label+" - ":"")+(chain.bonus?"Extra attack - ":"")+(naturalName?naturalName+" · ":"")+(b?.name??"Manual")+(x.charge?" · Charge +2":x.pursuit?" · Rear +2":x.brace?" · Set vs charge":"")+(tactics.ac?" · Charging AC +1":"")+(training.label?" · "+training.label+" "+training.hit:"")+(water?" Underwater "+water.hit:"")+(fatigue?" March "+fatigue:"")+(load?" · Load "+load:"")+" · Ability "+ability.hit+" · AC "+ac+" · Need "+needed+" · "+(natural===1?"Natural 1 - Miss":critical?"Natural "+natural+" - Critical Hit":hit?"Hit":"Miss"))});
+ await roll.toMessage({speaker,flavor:foundry.utils.escapeHTML((boost?"Target bonus +"+boost+" / ":"")+mounted.label+(field.label||'')+(context.label?context.label+" - ":"")+(chain.bonus?"Extra attack - ":"")+(naturalName?naturalName+" · ":"")+(b?.name??"Manual")+(x.charge?" · Charge +2":x.pursuit?" · Rear +2":x.brace?" · Set vs charge":"")+(tactics.ac?" · Charging AC +1":"")+(training.label?" · "+training.label+" "+training.hit:"")+(water?" Underwater "+water.hit:"")+(fatigue?" March "+fatigue:"")+(load?" · Load "+load:"")+" · Ability "+ability.hit+" · AC "+ac+" · Need "+needed+" · "+(natural===1?"Natural 1 - Miss":critical?"Natural "+natural+" - Critical Hit":hit?"Hit":"Miss"))});
  if(natural===1)await wear(a,gear);
  if(natural===1)await resolveFumble(a,context.item&&!context.item.id?null:gear,!!naturalName||a.system.training.transformed);
- const sourceWeapon=resolved?.shillelagh||resolved?.stones?{kind:gear.system.kind,magicBonus:1}:naturalName?{kind:x.criticalKind}:gear?.system??{kind:x.damageType};
+ const sourceWeapon=resolved?.shillelagh||resolved?.stones?{kind:gear.system.kind,magicBonus:1}:naturalName?{kind:x.criticalKind}:boost?{...gear.system,magicBonus:(gear.system.magicBonus??0)+boost}:gear?.system??{kind:x.damageType};
  const invulnerable=hit&&b&&protectedAttack(a,b,naturalName,sourceWeapon,resolved?.ammo?.system,x.enchanted||elementDice.length);
  const blocked=invulnerable?"Potion of Invulnerability":hit&&b&&immunity(b,sourceWeapon,resolved?.ammo?.system,naturalName?a.system.monster?.naturalMagic:0,elementDice.length>0);
  const intercepted=!blocked&&b&&await intercept(b,hit,protection,a);
@@ -141,7 +142,11 @@ async function strike(a,x,tokens,schedule,adjust,naturalName,injurySave,chain,co
  const {points,extras}=await weaponDamage(a,x.mode,{name:naturalName||"Attack",system:{damageRoll:damage,damageBonus:0}},protection.reduce,{...x,elementDice,splitDamage:true,critical:damageMode,naturalStrike:!!naturalName,chargeDouble:!!x.brace||!!x.charge&&/lance/i.test(gear?.name??"")},context.item);
  if(!b||b.system.resources.hitPoints.max<=0)return ChatMessage.create({speaker,content:"Damage rolled only · select a target with maximum HP to apply automatically."});
  const bluntMagic=kind.split("/").includes("B")&&Math.max(sourceWeapon?.magicBonus||0,resolved?.ammo?.system?.magicBonus||0)>0&&b.flags?.["adnd2e-native"]?.bestiaryId==="straskel-0-0"&&b.system.monster?.damageRates?.B===50;
- const {physical:applied,total}=await dealWeapon(a,b,fourthEffect(a,"Animal Growth")?points*2:points,kind,extras,adjust,bluntMagic);
+ const silver=silverHit(b,sourceWeapon,resolved?.ammo?.system);
+ const physicalPoints=fourthEffect(a,"Animal Growth")?points*2:points;
+ const base=silver&&b.system.monster.silverHalf?Math.floor(physicalPoints/2):physicalPoints;
+ if(silver)await ChatMessage.create({speaker,content:foundry.utils.escapeHTML(b.name+" - silver bypasses weapon immunity"+(base!==physicalPoints?" / half damage "+physicalPoints+" to "+base:""))});
+ const {physical:applied,total}=await dealWeapon(a,b,base,kind,extras,adjust,bluntMagic);
  if(!total)return;
  const shield=!projectile&&fourthEffect(b,"Fire Shield");
  if(shield&&a.system.resources.hitPoints.max>0){

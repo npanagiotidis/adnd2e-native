@@ -54,7 +54,7 @@ const patch=updates.find(d=>d._id===edited.id);
 assert.equal(patch["system.monster.damageRates.S"],50);
 assert.ok(!("system.monster.damageRates.P" in patch));
 assert.ok(!("system.monster.turnAs" in patch));
-assert.equal(state,"complete081");
+assert.equal(state,"complete096");
 await setupBestiary();
 assert.equal(updates.length,new Set(updates.map(d=>d._id)).size);
 console.log("294 scenes,",updates.length,"updated profiles, GM settings, odor and upgrade passed");

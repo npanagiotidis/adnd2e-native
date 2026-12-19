@@ -81,7 +81,7 @@ export function attackMod(a,target,weapon,kind,mode){
 
  return mod;
 }
-export const kinds=["Orc","Half-Orc","Goblin","Hobgoblin","Kobold","Gnoll","Bugbear","Ogre","Troll","Ogre mage","Giant","Titan","Dwarf","Gnome","Undead","Dragon","Woodland","Bird","Mammal","Reptile","Other"];
+export const kinds=["Orc","Half-Orc","Goblin","Hobgoblin","Kobold","Gnoll","Bugbear","Ogre","Troll","Ogre mage","Giant","Titan","Dwarf","Gnome","Undead","Dragon","Woodland","Bird","Mammal","Reptile","Lycanthrope","Other"];
 export function innate(a){
  const {race,level,className}=a.system.identity;
  if(race==="Drow")return ["Dancing Lights","Faerie Fire","Darkness",...(level>=4?["Levitate","Know Alignment","Detect Magic"]:[]),...(className.split("/").includes("Cleric")?["Clairvoyance","Detect Lie","Suggestion","Dispel Magic"]:[])];

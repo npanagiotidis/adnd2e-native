@@ -785,7 +785,12 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  rolls.push(15,4,3,3,2);await play.dispatch(archer,{...x,technique:"called",region:"Head"});
  assert.equal(hp(foe),29);assert.equal(ammo.system.quantity,11);await undo();assert.equal(hp(foe),40);assert.equal(ammo.system.quantity,12);
  ammo.system.elements={fire:"1d4+@bad"};await assert.rejects(play.dispatch(archer,{...x,technique:"called",region:"Head"}),/Check Fire/);assert.equal(ammo.system.quantity,12);
- delete bow.system.elements;delete ammo.system.elements;delete foe.system.monster;foe.type="character";
+ delete bow.system.elements;delete ammo.system.elements;
+ Object.assign(foe.system.monster,{minimumMagic:1,silverBypass:true,silverHalf:true});
+ ammo.system.silvered=true;
+ rolls.push(15,9);await play.dispatch(archer,{...x,technique:"called",region:"Head"});
+ assert.equal(hp(foe),36);await undo();assert.equal(hp(foe),40);
+ delete ammo.system.silvered;delete foe.system.monster;foe.type="character";
  console.log("Elemental melee, maximum critical, immunity, stacked ammunition, invalid dice and undo OK");
  const battle=game.combat={id:"b",scene,started:true,round:2,getFlag:()=>null};
  battle.combatants=tokens.map(t=>({actor:t.actor,token:t,parent:battle,id:t.id,getFlag:()=>null}));
@@ -1146,5 +1151,16 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  await hooks.updateCombat(combat,{round:3},{});assert.equal(hp(foe),30);
  await burn("extinguish");assert.equal(env.environmentView(foe).fire,undefined);
  assert.equal(rolls.length,0);
+ Object.assign(foe.system.monster,{trollRegen:true,regen:3,woundedCombat:"",woundedRound:0});
+ foe.system.resources.hitPoints.value=40;foe.system.training.exposureLoss=0;
+ combat.round=4;
+ await play.adjust(foe,foe,-42);
+ assert.equal(foe.system.monster.woundedRound,4);
+ for(const round of [5,6,7,7]){
+  combat.round=round;
+  await hooks.updateCombat(combat,{round},{});
+  assert.equal(hp(foe),round<7?-2:1);
+ }
+ await undo();assert.equal(hp(foe),-2);
  console.log("Environment: falling, swimming, breath, rescue, death, oil, burning, acid, temperature, regeneration, permissions and undo OK");
 }

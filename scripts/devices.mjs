@@ -26,7 +26,8 @@ function list(i){
  const name=String(i.name??'').trim().toLowerCase().replace(/^staff of the magi$/,"staff of magi");
  return i.type==="equipment"&&!i.system.secretId&&Object.hasOwn(powers,name)?powers[name]:[];
 }
-export const canActivate=i=>i.system.charges>=i.system.chargeCost||list(i).some(p=>p.cost<=i.system.charges);
+export const devicePowers=i=>list(i).map(({name,cost})=>({name,cost}));
+export const canActivate=i=>!i.system.secretId&&!i.system.bag&&!i.system.ground&&i.system.quantity===1&&i.system.chargeMax>0&&(i.system.charges>=i.system.chargeCost||list(i).some(p=>p.cost<=i.system.charges));
 export function deviceDamage(a,b,row,ok,adjust){
  return deal(a,b,ok?Math.floor(row.damage/2):row.damage,row.damageType,adjust,ok===false);
 }

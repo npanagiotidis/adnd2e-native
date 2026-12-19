@@ -1,3 +1,4 @@
+import {repeatAttack,changeTarget,canRedirect,spellPicker} from "./combat-assistant.mjs";
 import {endRewards} from "./rewards.mjs";
 import {showLog} from "./combat-log.mjs";
 import {chooseGroup,actions as monsterActions} from "./monster-groups.mjs";
@@ -50,8 +51,8 @@ import {readyPotion} from "./potions.mjs";
 import {dispatch,resolve,playView} from "./play.mjs";
 import {worn} from "./items.mjs";
 import {magicView,spellAction} from "./magic.mjs";
-import {plan,unable,stance,manage,initiatives} from "./tactics.mjs";
-import {execute,begin} from "./declarations.mjs";
+import {plan,unable,stance,manage,initiatives,rollSurprise} from "./tactics.mjs";
+import {execute,begin,castingTime} from "./declarations.mjs";
 import {phase,visibleTurns,listenDelay,delay,targetToken,toggleTarget,readiness,declaredTargets} from "./battle-actions.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native",gm=()=>game.user===game.users.activeGM;
@@ -82,7 +83,7 @@ export function quickRequest(a,cmd,targets){
  return {name:"Attack",weapon:"Melee",ac:10,bonus:0,side:"auto",height:"auto",screen:"",
   mode:cmd==="Backstab"?"backstab":"",charge:cmd==="Charge",technique:cmd==="Parry"?"parry":""};
 }
-function controls(c,s,spell,potion){
+function controls(c,s,spell,potion,level){
  const a=c.actor,p=plan(c),h=a.system.resources.hitPoints,t=a.system.training;
  const w=worn(a,"weapon"),routine=a.type==="npc"&&a.system.monster?.attacks?.length&&!t.transformed;
  const attack=t.transformed?"Natural attack":w?.name;
@@ -94,6 +95,12 @@ function controls(c,s,spell,potion){
  if(locked.length)html+='<p>Declared targets &middot; <b>'+esc(locked.join(", "))+'</b></p>';
  if(!s||c.defeated||unable(c))return html+'<p>'+esc(stance(c)||"No actions available")+'</p>';
  if(p)html+='<p class="bb-plan">'+esc(p.label)+' &middot; '+esc(p.status)+' &middot; Roll '+p.total+(p.delayed?' &middot; Delayed':'')+'</p>';
+ if(p&&Number.isInteger(p.mod)&&Number.isInteger(p.total)){
+  html+='<small class="bb-roll">d10 '+(p.total-p.mod)+' &nbsp; '+(p.mod<0?"-":"+")+' '+Math.abs(p.mod)+' modifier &nbsp; = '+p.total+' &middot; Speed / time '+p.speed+'</small>';
+ }
+ if(canRedirect(c)){
+  html+='<div class="bb-actions">'+button("redirect","Change target")+(s.open?"":button("discard","Clear pending action"))+'</div>';
+ }else if(!s.open&&gm()&&game.combat.combatant===c&&p?.status==="pending")html+=button("discard","Clear pending action");
  if(s.open&&p)return html+'<div class="bb-actions">'+button("delay",p.delayed?"Cancel Delay":"Delay Action","bb-main")+(gm()?button("clear","Clear declaration"):"")+'</div><small>Delay moves this action after normal declarations without a new roll.</small>';
  if(!s.open){
   if(game.combat.combatant===c&&p?.status==="done"&&p.x.name==="Attack"&&p.x.technique!=="parry"&&!p.x.routine&&!p.x.charge&&attack){
@@ -102,21 +109,20 @@ function controls(c,s,spell,potion){
   }
   return html;
  }
+ const again=repeatAttack(c);
+ if(again)html+='<button type="button" class="bb-repeat" data-battle-cmd="repeat" data-stamp="'+esc(again.stamp)+'" data-foe="'+esc(again.token.id)+'"><i class="fa-solid fa-rotate-right"></i> Repeat '+esc(again.label)+' &rarr; '+esc(again.token.name)+' &middot; new initiative</button>';
  html+='<div class="bb-actions">'+(attack?button("attack",attack+"  +"+a.system.combat.weaponSpeed,"bb-main"):"")+
  button("other","General Action")+(prone?button("stand","Stand Up","bb-main"):"")+button("aid","First Aid")+'</div>';
  if(routine){
   const options=monsterActions(a).filter(o=>o.x.routine&&(gm()||o.x.attackRow==null));
   if(options.length)html+='<div class="bb-spell"><select data-routine aria-label="Natural attack and initiative">'+options.map((o,i)=>'<option value="'+i+'">'+esc(o.label)+'</option>').join("")+'</select>'+button("routine","Roll initiative","bb-main")+'</div>';
  }
+ if(gm()&&a.type==="npc"&&a.system.monster?.breathEnabled&&!t.transformed)html+=button("breath","Breath weapon / preview area");
  const actions=quickActions(a);
  if(actions.length)html+='<div class="bb-actions bb-tactics">'+actions.map(k=>button(k,k)).join("")+'</div>';
  const bottles=a.items.filter(readyPotion);
  if(bottles.length)html+='<div class="bb-spell"><select data-potion aria-label="Available potion">'+bottles.map(i=>'<option value="'+esc(i.id)+'" '+(potion===i.id?'selected':'')+'>'+esc(i.name)+' ('+Math.floor(i.system.charges/i.system.chargeCost)+')</option>').join("")+'</select>'+button("drink","Use Potion")+'</div>';
- const list=spells(a);
- if(list.length){
-  const current=list.find(p=>p.id===spell)??list[0];
-  html+='<div class="bb-spell"><select data-prepared aria-label="Prepared spell">'+list.map(p=>'<option value="'+esc(p.id)+'" '+(p===current?'selected':'')+'>Lv '+p.level+' &middot; '+esc(p.name)+' ('+p.qty+')</option>').join("")+'</select>'+button("cast","Cast","bb-main")+(current.area?button("area","Area"):"")+'</div>';
- }
+ html+=spellPicker(spells(a),spell,level);
  return html+'<small>Declare once. Initiative includes weapon speed or casting time.</small>';
 }
 export function registerBattle(){
@@ -127,7 +133,7 @@ export function registerBattle(){
    const b=game.combat,s=phase(b);
    if(!b?.started)return "<p>Start combat to use the tracker.</p>";
    const turns=visibleTurns(b,game.user),owned=turns.filter(can);
-   if(!s?.open&&this.lastTurn!==b.combatant?.id&&owned.includes(b.combatant))this.selected=b.combatant.id;
+   if(!s?.open&&this.lastTurn!==b.combatant?.id&&owned.includes(b.combatant)){this.selected=b.combatant.id;this.level=0;this.spell=null}
    this.lastTurn=s?.open?null:b.combatant?.id;
    const c=owned.find(v=>v.id===this.selected)??owned.find(v=>v.actor===game.user.character)??owned.find(v=>!v.defeated&&!plan(v))??owned[0];
    this.selected=c?.id;
@@ -143,13 +149,16 @@ export function registerBattle(){
     const aim='<button type="button" class="bb-aim" data-aim="'+esc(v.id)+'" aria-label="Target '+esc(v.name)+'" aria-pressed="'+!!selected+'" title="Target / Shift-click to add or remove" '+(token?"":"disabled")+'><i class="fa-solid fa-crosshairs"></i></button>';
     const label=v.defeated?"Defeated":own?stance(v)||(p?(p.delayed?"Delay / ":"")+p.label+" / "+p.status:s?.open?"Waiting":"Manual"):s?.open&&v.actor&&!unable(v)?(p?"Declared":"Waiting"):"";
     const now=s&&!s.open&&v===b.combatant;
-    return '<div class="bb-entry"><button type="button" data-row="'+esc(v.id)+'" class="'+(v===c?"chosen ":"")+(now?"current":"")+'" '+(now?'aria-current="step" ':"")+(own?"":"disabled")+'><b>'+esc(v.initiative??"-")+'</b>'+hudIdentity(v)+'<small>'+(now?'<strong class="bb-turn">Active turn</strong>':'')+esc(label)+'</small></button>'+aim+'</div>';
+    const targetNames=own?declaredTargets(p):[];
+    const line=targetNames.length?'<span class="bb-foe">&rarr; '+esc(targetNames.slice(0,2).join(", "))+(targetNames.length>2?" +"+(targetNames.length-2):"")+'</span>':"";
+    return '<div class="bb-entry"><button type="button" data-row="'+esc(v.id)+'" class="'+(v===c?"chosen ":"")+(now?"current":"")+'" '+(now?'aria-current="step" ':"")+(own?"":"disabled")+'><b>'+esc(s?.open&&own?preview.get(v.id)??"-":v.initiative??"-")+'</b>'+hudIdentity(v)+'<small>'+(now?'<strong class="bb-turn">Active turn</strong>':'')+esc(label)+line+'</small></button>'+aim+'</div>';
    }).join("");
-   const gmBar=gm()?'<footer>'+button("log","Combat Log")+button("rewards","End & Rewards")+(c?button("status","Morale / Status"):"")+(!s?button("open","Open declarations"):s.open?button("monsters","Monster initiative")+button("begin","Begin turns","bb-main"):button("retry","Retry")+button("next",b.turn===b.turns.length-1?"Next round":"Next turn","bb-main"))+'</footer>':"";
-   return '<div class="bb-body" data-combat="'+esc(b.id)+'" data-key="'+esc(s?.key)+'" data-turn="'+esc(b.turn)+'" data-phase="'+(s?.open?"open":"closed")+'"><header>Round '+b.round+'<span>'+(!s?"Waiting for GM":s.open?"Declarations":"Turns")+'</span></header>'+summary+'<div class="bb-list">'+rows+'</div><small>Shift-click a crosshair for multiple targets.</small>'+(c?controls(c,s,this.spell,this.potion):'<p>Waiting for a character you control.</p>')+gmBar+'</div>';
+   const gmBar=gm()?'<footer>'+button("log","Combat Log")+button("rewards","End & Rewards")+(c?button("status","Morale / Status"):"")+(!s?button("open","Open declarations"):s.open?(!progress.declared?button("surprise","Surprise"):"")+button("monsters","Monster initiative")+button("begin","Begin turns","bb-main"):(plan(b.combatant)?.status==="pending"?button("retry","Retry current"):"")+button("next",b.turn===b.turns.length-1?"Next round":"Next turn","bb-main"))+'</footer>':"";
+   return '<div class="bb-body" data-stamp="'+esc(plan(c)?.stamp)+'" data-combat="'+esc(b.id)+'" data-key="'+esc(s?.key)+'" data-turn="'+esc(b.turn)+'" data-phase="'+(s?.open?"open":"closed")+'"><header>Round '+b.round+'<span>'+(!s?"Waiting for GM":s.open?"Declarations":"Turns")+'</span></header>'+summary+'<div class="bb-list">'+rows+'</div><small>Shift-click a crosshair for multiple targets.</small>'+(c?controls(c,s,this.spell,this.potion,this.level):'<p>Waiting for a character you control.</p>')+gmBar+'</div>';
   }
   _replaceHTML(html,content){
    const offset=content.querySelector(".bb-list")?.scrollTop||0;
+   const scroll=content.querySelector(".bb-body")?.scrollTop||0;
    const prior=content.querySelector("[data-routine]")?.selectedOptions[0]?.textContent;
    const priorId=content.querySelector(".chosen")?.dataset.row;
    const priorRound=content.querySelector(".bb-body")?.dataset.key;
@@ -158,6 +167,7 @@ export function registerBattle(){
    if(!root)return;
    const list=root.querySelector(".bb-list");
    list.scrollTop=offset;
+   root.scrollTop=scroll;
    const pick=root.querySelector("[data-routine]");
    if(pick&&prior&&priorId===this.selected&&priorRound===root.dataset.key){
     const option=[...pick.options].find(o=>o.textContent===prior);
@@ -171,7 +181,7 @@ export function registerBattle(){
     const img=event.target;
     if(img.matches?.("img")&&img.getAttribute("src")!==fallback)img.src=fallback;
    },true);
-   root.onchange=e=>{if(e.target.matches("select:not([data-routine])")){if(e.target.matches("[data-potion]"))this.potion=e.target.value;else this.spell=e.target.value;refresh()}};
+   root.onchange=e=>{if(e.target.matches("select:not([data-routine])")){if(e.target.matches("[data-potion]"))this.potion=e.target.value;else if(e.target.matches("[data-spell-level]")){this.level=Number(e.target.value);this.spell=null}else this.spell=e.target.value;refresh()}};
    root.onclick=async e=>{
     const el=e.target.closest("button");
     if(!el||this.busy)return;
@@ -184,13 +194,14 @@ export function registerBattle(){
      if(cmd==="untarget"){for(const t of [...game.user.targets])t.setTarget(false,{releaseOthers:false});return}
      if(cmd==="waiting"&&s?.open){
       const ids=this.waiting.filter(id=>can(b.combatants.get(id))&&!plan(b.combatants.get(id)));
-      if(ids.length){this.selected=ids[(ids.indexOf(this.selected)+1)%ids.length];this.spell=null}
+      if(ids.length){this.selected=ids[(ids.indexOf(this.selected)+1)%ids.length];this.spell=null;this.level=0}
       return;
      }
      if(gm()){
       if(cmd==="open"&&!s)return await b.update({["flags."+ns+".roundState"]:{key:foundry.utils.randomID(),open:true}});
       if(cmd==="rewards")return await endRewards(b);
       if(cmd==="log")return await showLog();
+      if(cmd==="surprise"&&s?.open)return await rollSurprise(b);
       if(cmd==="monsters"&&s?.open)return await chooseGroup(b);
       if(cmd==="begin"&&s?.open)return await begin(b,resolve);
       if(cmd==="retry"&&s&&!s.open)return await execute(b,resolve);
@@ -200,15 +211,33 @@ export function registerBattle(){
       }
      }
      if(!can(c))return;
-     if(el.dataset.row){this.selected=c.id;this.spell=null;return}
+     if(el.dataset.row){this.selected=c.id;this.spell=null;this.level=0;return}
      const a=c.actor;
      if(cmd==="sheet")return a.sheet.render({force:true});
      if(cmd==="status"&&gm())return await manage(c);
-     if(cmd==="delay")return await delay(c);
-     if(cmd==="clear"&&gm())return await queue(async()=>{
-      if(phase(b)?.open&&phase(b).key===s.key&&plan(c)?.status==="pending")await c.update({initiative:null,["flags."+ns+".plan"]:null},{turnEvents:false});
-     });
+     if(cmd==="delay"){if(plan(c)?.stamp!==root.dataset.stamp)throw Error("Declaration changed.");return await delay(c)}
+     if(cmd==="redirect"&&gm()){
+      if(game.user.targets.size!==1)throw Error("Select one combatant using the crosshair.");
+      const token=[...game.user.targets][0];
+      if(!await foundry.applications.api.DialogV2.confirm({window:{title:"Change attack target"},content:"<p>"+esc(c.name)+" &rarr; "+esc(token.name)+"</p><p>Keep this initiative roll"+(s.open?".":". Use Retry current to resolve the attack.")+"</p>",defaultYes:false,rejectClose:false}))return;
+      if(game.combat!==b||phase(b)?.key!==s.key||phase(b).open!==s.open||!game.user.targets.has(token)||game.user.targets.size!==1)throw Error("Round or target changed.");
+      return await changeTarget(c,root.dataset.stamp,token);
+     }
+     if((cmd==="clear"||cmd==="discard")&&gm()){
+      if(cmd==="discard"&&!await foundry.applications.api.DialogV2.confirm({window:{title:"Clear pending action"},content:"<p>Skip the pending action for "+esc(c.name)+"? This does not undo any effects already applied.</p>",defaultYes:false,rejectClose:false}))return;
+      return await queue(async()=>{
+       const p=plan(c);
+       if(!gm()||game.combat!==b||phase(b)?.key!==s.key||p?.status!=="pending"||p.stamp!==root.dataset.stamp||(cmd==="clear"?!phase(b).open:phase(b).open||b.combatant!==c))throw Error("Action changed.");
+       await c.update({...(phase(b).open?{initiative:null}:{}),["flags."+ns+".plan"]:null},{turnEvents:false});
+      });
+     }
      if(!s||c.defeated||unable(c)||s.open&&plan(c)||!s.open&&cmd!=="attack")return;
+     if(cmd==="repeat"){
+      const again=repeatAttack(c);
+      if(!again||again.stamp!==el.dataset.stamp||again.token.id!==el.dataset.foe)throw Error("Attack or target changed. Choose again.");
+      return await dispatch(a,again.request,false,again.token);
+     }
+     if(cmd==="breath"&&gm())return await dispatch(a,{name:"Attack",breath:true});
      if(cmd==="drink"){
       const id=root.querySelector("[data-potion]").value;
       if(!readyPotion(a.items.get(id)))throw Error("Potion no longer available.");
@@ -221,7 +250,12 @@ export function registerBattle(){
       if(phase(b)?.key!==s.key||!phase(b)?.open||game.combat!==b||cmd==="Backstab"&&(game.user.targets.size!==1||!game.user.targets.has(target)))throw Error("Round or target changed. Choose again.");
       return await dispatch(a,request);
      }
-     if(cmd==="cast"||cmd==="area")return await spellAction(a,cmd,root.querySelector("[data-prepared]").value,0);
+     if(["cast","area","quick","counter"].includes(cmd)){
+      const id=root.querySelector("[data-prepared]").value;
+      const selected=spells(a).find(p=>p.id===id);
+      if(!selected)throw Error("Spell unavailable. Check memorization.");
+      return await spellAction(a,cmd==="quick"?"cast":cmd,id,0,undefined,false,cmd==="quick"||cmd==="area"&&castingTime(id,selected.name)!=null?s.key:null);
+     }
      if(cmd==="other"||cmd==="stand")return await dispatch(a,{name:"Other",stand:cmd==="stand"});
      if(cmd==="aid")return await dispatch(a,{name:"First Aid"});
      if(cmd==="attack"||cmd==="routine"){

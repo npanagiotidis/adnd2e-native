@@ -1,3 +1,4 @@
+import {combatDefaults} from "./monster-defaults.mjs";
 import {enrich} from "./raven-bestiary.mjs";
 import {progression} from "./core.mjs";
 import {hitDice} from "./monster.mjs";
@@ -141,6 +142,7 @@ function attacks(r,review){
 }
 function classify(name){
  if(Object.hasOwn(turn,name)||/^(?:Skeleton,|Zombie,|Zombie Lord|Zombie Wolf|Vampire,|Mummy,|Ghoul,|Ghoul Lord|Ghost,|Lich,|Wraith,|Alhoon$|Banedead$|Bat, Bonebat$|Bat \(Ravenloft\), Skeletal$|Dracolich|Revenant$|Death Knight$|Strahd Skeleton$|Strahd's Skeletal Steed|Uncle Skeleton$|Banelich|Dragon, Lesser Undead|Dragon, Ghost|Skeleton Warrior|Spectre,)/i.test(name))return "Undead";
+ if(/^Lycanthrope,/.test(name))return "Lycanthrope";
  if(/^Dragon,/.test(name))return "Dragon";
  return /^(Orc|Goblin|Hobgoblin|Kobold|Gnoll|Bugbear|Ogre|Troll|Giant|Titan|Dwarf|Gnome|Bird|Mammal|Reptile)(?:,|$)/.exec(name)?.[1]||"Other";
 }
@@ -206,7 +208,8 @@ export function actorData(r,legacy=false){
  ecology:[diet&&"Diet: "+diet,frequency&&"Frequency: "+frequency,climate&&"Range: "+climate].filter(Boolean).join(". "),
  resistance:Math.min(100,resistance),attacks:routine,xp:Math.max(0,xp??0),overrideXP:xp!=null,rollOnDrop:roll};
  special(r,training,monster);
- if(!legacy&&r.world==="ravenloft")enrich(r,training,monster);
+ if(legacy!==true&&r.world==="ravenloft")enrich(r,training,monster);
+ if(!legacy)combatDefaults(r,training,monster);
  const img=r.portrait?root+r.portrait:"icons/svg/mystery-man.svg";
  const texture=r.texture?root+r.texture:img;
  const width=({L:2,H:3,G:4})[size]??1;

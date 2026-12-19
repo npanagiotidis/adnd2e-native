@@ -25,6 +25,13 @@ function recipe(i){
  const key=/^Potion of (.+)$/i.exec(i.name.trim())?.[1].toLowerCase();
  return Object.hasOwn(recipes,key)?recipes[key]:null;
 }
+export function potionHint(i){
+ if(i.type!=="equipment"||i.system.secretId)return "";
+ if(/^Potion of (Healing|Extra-healing)$/i.test(i.name))return "Restore "+(/Extra/i.test(i.name)?"3d8+3":"2d4+2")+" HP. Requires a living, injured target.";
+ const p=recipe(i);
+ if(!p)return "";
+ return p.kind+" / "+(p.rounds?p.rounds+" rounds":(p.roll??"1d4+4")+(p.turns||!p.roll?" turns":" rounds"))+". "+(p.note||"Giant type rolled on use.");
+}
 export function readyPotion(i){
  const s=i?.system;
  return !!(i?.type==="equipment"&&s&&!s.secretId&&!s.ground&&!s.bag&&s.quantity===1&&s.chargeMax>0&&s.chargeCost>=1&&s.charges>=s.chargeCost&&

@@ -1,3 +1,4 @@
+import {weaponBoost} from "./weapon-powers.mjs";
 import {relicView,relicAction} from "./relics.mjs";
 import {mindView,mindAction} from "./intelligent.mjs";
 import {wearView,broken,readyGear} from "./durability.mjs";
@@ -45,7 +46,7 @@ export class GearSheet extends api.HandlebarsApplicationMixin(sheets.ItemSheetV2
   };
   this.element.querySelector(".gear-form").onchange=async e=>{
    const el=e.target,k=el.dataset.key;
-   if(!this.isEditable||!k||k==='kind'&&!game.user.isGM)return;
+   if(!this.isEditable||!k||['kind','silvered'].includes(k)&&!game.user.isGM)return;
    if(!el.reportValidity()||concealed(this.document)&&(!game.user.isGM||["name","notes"].includes(k)))return;
    if(k.startsWith("elements.")){
     if(!game.user.isGM||!elements.includes(k.slice(9)))return;
@@ -82,7 +83,8 @@ export function profile(a,weapon,target){
  if(club)return {damage:large?"1d4+1":"2d4",ammo,large,shillelagh:true};
  if(stones&&stones.getFlag("adnd2e-native","ammoId")===ammo.id&&stones.getFlag("adnd2e-native","remaining")>0)
   return {damage:target?.system.training.creature==="Undead"?"2d4":"1d4",ammo,large,stones};
- return {damage:large&&dice.damageLarge||dice.damageRoll,ammo,large};
+ const boost=weaponBoost(weapon,target);
+ return {damage:large&&dice.damageLarge||dice.damageRoll,ammo,large,...(boost?{boost}:{})};
 }
 function conflict(i,j){
  const w=slot(i)==="weapon"?i:j,shield=slot(j)==="shield"?j:i;
@@ -125,19 +127,19 @@ export function equipmentAC(a,includeDex=true,opts={}){
 }
 export async function weaponDamage(a,mode,fallback,reduce=false,opts={},usedWeapon=null){
  const weapon=usedWeapon??(opts.naturalStrike?fallback:a.system.training.transformed?{name:"Natural attack",system:{damageRoll:a.system.training.formDamage,damageBonus:0}}:worn(a,"weapon")??fallback);
- const {damage,ammo,large}=opts.resolved??profile(a,weapon??{system:{}},opts.target);
+ const {damage,ammo,large,boost=0}=opts.resolved??profile(a,weapon??{system:{}},opts.target);
  if(!weapon||!validDamage(damage))throw Error("Equip a weapon with a valid damage roll.");
  const dice=opts.elementDice??elementalDice(weapon,ammo);
  const c=a.system.identity;
  const factor=opts.chargeDouble?2:mode==="backstab"&&c.className.split("/").includes("Thief")?Math.min(5,2+Math.floor((classLevel(a,"Thief")-1)/4)):1;
  const extra=(opts.training??trainingFor(a,weapon,opts.projectile)).damage;
  const ability=opts.naturalStrike?0:physical(a,opts.category||weapon.system.category||opts.weapon,{...opts,strBow:weapon.system.strBow??opts.strBow}).damage;
- const bonus=extra+(weapon.system.magicBonus??0)+(ammo?.system.magicBonus??0)+weapon.system.damageBonus+a.system.training.damage+ability;
+ const bonus=extra+boost+(weapon.system.magicBonus??0)+(ammo?.system.magicBonus??0)+weapon.system.damageBonus+a.system.training.damage+ability;
  const plan=damagePlan(damage,factor,bonus,opts.critical);
  const roll=await new Roll(plan.formula).evaluate({maximize:plan.maximize});
  const penalty=reduce?reduction(roll)*plan.multiplier:0;
  const points=Math.max(1,roll.total-penalty);
- await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML((plan.label?plan.label+" - ":"")+weapon.name+(ammo?" · "+ammo.name:"")+(large?" · L+":" · S/M")+" · damage · STR "+ability+(reduce?" · protection −"+penalty+" · applied "+points:""))});
+ await roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML((plan.label?plan.label+" - ":"")+weapon.name+(boost?" / target bonus +"+boost:"")+(ammo?" · "+ammo.name:"")+(large?" · L+":" · S/M")+" · damage · STR "+ability+(reduce?" · protection −"+penalty+" · applied "+points:""))});
  const extras=await rollElements(a,dice,plan.maximize);
  return opts.splitDamage?{points,extras}:points+Object.values(extras).reduce((sum,n)=>sum+n,0);
 }

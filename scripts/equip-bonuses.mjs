@@ -18,6 +18,14 @@ export function bonusSummary(i){
  if(i.system.secretId)return "";
  const labels=modifiers(i.system.equipBonuses).map(({label,n})=>label+" "+(n>0?"+":"")+n);
  if(i.type==="equipment"){
+  const ring=/^Ring of Protection(?: \+([12346]))?(?: \(5 ft radius\))?$/i.exec(i.name.trim());
+  if(ring){
+   const n=Number(ring[1]??1);
+   labels.push("AC -"+n+" without magical armor, saves +"+(n===6?1:n===4?2:n)+(/radius/i.test(i.name)?" (GM handles nearby allies)":""));
+  }
+  if(/^Cloak of Protection(?: \+[1-5])?$/i.test(i.name.trim()))labels.push("AC and saves with eligible armor and no shield");
+  if(/^Boots of Speed$/i.test(i.name.trim()))labels.push("AC -2 while mobile");
+  if(/^Gauntlets of Ogre Power$/i.test(i.name.trim()))labels.push("STR 18/00 for melee and thrown attacks if STR below 19");
   if(/^Gauntlets of Dexterity$/i.test(i.name.trim()))labels.unshift("DEX +1 to +4, Pick pockets and Open locks");
   if(/^Gauntlets of Swimming and Climbing$/i.test(i.name.trim()))labels.unshift("Climb walls 95% (Thief 99%), swim 15 underwater / 18 surface");
  }
