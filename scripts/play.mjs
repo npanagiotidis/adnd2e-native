@@ -217,6 +217,11 @@ const multi=["Dispel Magic","Holy water","Glitterdust","Hold Monster","Fear",...
 const self=["Identify","Mirror Image","Shield","Detect Magic","Dancing Lights","Countersong","Protection From Evil"];
 const fixed=new Set([...Object.keys(cures),...single,...multi,...self]);
 export const automatic=name=>fixed.has(name);
+export function spellAim(name){
+ if(self.includes(name))return name==="Identify"?"Inventory":"Self";
+ if(multi.includes(name))return "Targets";
+ return fixed.has(name)?"One target":"";
+}
 const powerClass={"Lay on Hands":"Paladin","Cure disease (weekly)":"Paladin","Detect evil intent":"Paladin","Animal empathy":"Ranger","Countersong":"Bard","Inspire attacks":"Bard","Inspire saves":"Bard","Inspire morale":"Bard"};
 export const sourceSpell=(a,kind)=>kind==="ranger"?Math.max(1,Math.min(9,classLevel(a,"Ranger")-7)):
  kind==="priest"&&has(a,"Paladin")?Math.max(1,Math.min(9,classLevel(a,"Paladin")-8)):

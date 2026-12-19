@@ -52,7 +52,7 @@ import {dispatch,resolve,playView,warriorText} from "./play.mjs";
 import {worn} from "./items.mjs";
 import {magicView,spellAction} from "./magic.mjs";
 import {movement,plan,unable,stance,manage,initiatives,rollSurprise} from "./tactics.mjs";
-import {monsterAttack,playerAttack,execute,begin,castingTime} from "./declarations.mjs";
+import {canEndTurn,endTurn,listenEndTurn,monsterAttack,playerAttack,execute,begin,castingTime} from "./declarations.mjs";
 import {phase,visibleTurns,listenDelay,delay,targetToken,toggleTarget,readiness,declaredTargets} from "./battle-actions.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native",gm=()=>game.user===game.users.activeGM;
@@ -160,8 +160,9 @@ export function registerBattle(){
     const line=targetNames.length?'<span class="bb-foe">&rarr; '+esc(targetNames.slice(0,2).join(", "))+(targetNames.length>2?" +"+(targetNames.length-2):"")+'</span>':"";
     return '<div class="bb-entry"><button type="button" data-row="'+esc(v.id)+'" class="'+(v===c?"chosen ":"")+(now?"current":"")+'" '+(now?'aria-current="step" ':"")+(own?"":"disabled")+'><b>'+esc(s?.open&&own?preview.get(v.id)??"-":v.initiative??"-")+'</b>'+hudIdentity(v)+'<small>'+(now?'<strong class="bb-turn">Active turn</strong>':'')+esc(label)+(count?"<br>"+esc(count):"")+line+'</small></button>'+aim+'</div>';
    }).join("");
+   const playerBar=canEndTurn(c)?'<footer>'+button("endTurn","End Turn","bb-main")+'</footer>':"";
    const gmBar=gm()?'<footer>'+button("log","Combat Log")+button("rewards","End & Rewards")+(c?button("status","Morale / Status"):"")+(!s?button("open","Open declarations"):s.open?(!progress.declared?button("surprise","Surprise"):"")+button("monsters","Monster initiative")+button("begin","Begin turns","bb-main"):(plan(b.combatant)?.status==="pending"&&!monsterAttack(b.combatant)?button("retry","Retry current"):"")+button("next",b.turn===b.turns.length-1?"Next round":"Next turn","bb-main"))+'</footer>':"";
-   return '<div class="bb-body" data-stamp="'+esc(plan(c)?.stamp)+'" data-combat="'+esc(b.id)+'" data-key="'+esc(s?.key)+'" data-turn="'+esc(b.turn)+'" data-phase="'+(s?.open?"open":"closed")+'"><header>Round '+b.round+'<span>'+(!s?"Waiting for GM":s.open?"Declarations":"Turns")+'</span></header>'+summary+'<div class="bb-list">'+rows+'</div><small>Shift-click a crosshair for multiple targets.</small>'+(c?controls(c,s,this.spell,this.potion,this.level):'<p>Waiting for a character you control.</p>')+gmBar+'</div>';
+   return '<div class="bb-body" data-stamp="'+esc(plan(c)?.stamp)+'" data-combat="'+esc(b.id)+'" data-key="'+esc(s?.key)+'" data-turn="'+esc(b.turn)+'" data-phase="'+(s?.open?"open":"closed")+'"><header>Round '+b.round+'<span>'+(!s?"Waiting for GM":s.open?"Declarations":"Turns")+'</span></header>'+summary+'<div class="bb-list">'+rows+'</div><small>Shift-click a crosshair for multiple targets.</small>'+(c?controls(c,s,this.spell,this.potion,this.level):'<p>Waiting for a character you control.</p>')+playerBar+gmBar+'</div>';
   }
   _replaceHTML(html,content){
    const offset=content.querySelector(".bb-list")?.scrollTop||0;
@@ -220,6 +221,7 @@ export function registerBattle(){
      if(!can(c))return;
      if(el.dataset.row){this.selected=c.id;this.spell=null;this.level=0;return}
      const a=c.actor;
+     if(cmd==="endTurn")return await endTurn(c);
      if(cmd==="rollMonster"&&gm()){
       if(s?.open||b.combatant!==c||!monsterAttack(c)||plan(c).stamp!==root.dataset.stamp)throw Error("Turn changed.");
       return await execute(b,resolve);
@@ -296,6 +298,7 @@ export function registerBattle(){
  Hooks.on("adnd2eOpenBattle",open);
  for(const hook of ["combatTurnChange","updateCombat","createCombatant","deleteCombatant","updateCombatant","deleteCombat","updateToken","updateActor","createActiveEffect","updateActiveEffect","deleteActiveEffect","updateItem","createItem","deleteItem","targetToken","canvasReady","sightRefresh","deleteToken"])Hooks.on(hook,refresh);
  autoBattle(open);
+ listenEndTurn();
  listenDelay();
  listenRedirect();
  game.keybindings.register(ns,"battle",{name:"Battle Tracker",editable:[{key:"KeyB",modifiers:["Shift"]}],restricted:false,repeat:false,precedence:CONST.KEYBINDING_PRECEDENCE.PRIORITY,onDown:()=>{

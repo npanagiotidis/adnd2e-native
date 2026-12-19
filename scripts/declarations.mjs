@@ -283,6 +283,60 @@ export async function begin(b,resolve){
  });
  return startTurn(b,resolve);
 }
+// End Turn requests are scoped to one combatant and one declaration.
+export function canEndTurn(c,user=game.user){
+ const b=c?.parent,s=state(b);
+ if(!s?.key||s.open||b!==game.combat||b.combatant!==c||!user?.active||user.isGM||
+    c.defeated||c.hidden||c.token?.hidden||c.visible===false||!c.actor?.testUserPermission(user,"OWNER"))return false;
+ const p=plan(c);
+ return p?.status!=="pending"||playerAttack(c,p);
+}
+function turnRequest(c,user){
+ check(canEndTurn(c,user),"Only the current player can end a resolved turn or pass a manual attack.");
+ const b=c.parent,p=plan(c);
+ return {combat:b.id,id:c.id,round:b.round,turn:b.turn,key:state(b).key,
+  stamp:p?.stamp??null,status:p?.status??null};
+}
+function matchesTurn(c,user,req){
+ const live=turnRequest(c,user);
+ return Object.keys(live).every(k=>live[k]===req[k]);
+}
+export async function endTurn(c){
+ const req=turnRequest(c,game.user),host=game.users.activeGM;
+ check(host,"An active GM is required.");
+ const question=req.status==="pending"?"Skip your declared attack and end your turn?":"End your turn and give up any unused attacks or movement?";
+ const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"End Turn"},
+  content:"<p><b>"+foundry.utils.escapeHTML(c.name)+"</b></p><p>"+question+"</p>",defaultYes:false,rejectClose:false});
+ if(!ok)return;
+ check(host===game.users.activeGM&&matchesTurn(c,game.user,req),"Turn changed. Check the tracker.");
+ return ChatMessage.create({whisper:[host.id,game.user.id],content:foundry.utils.escapeHTML(c.name+" - End Turn requested"),
+  flags:{[ns]:{endTurn:req}}});
+}
+export function applyEndTurn(req,user){
+ return queue(async()=>{
+  const b=game.combat,c=b?.combatant;
+  check(gm()&&c&&matchesTurn(c,user,req),"Turn or action changed.");
+  const p=plan(c),skip=p?.status==="pending";
+  if(skip)await c.update({[path]:JSON.stringify({...p,status:"skipped"})},{turnEvents:false});
+  try{
+   check(gm()&&game.combat===b&&b.combatant===c&&state(b)?.key===req.key&&!state(b).open&&b.turn===req.turn&&b.round===req.round,"Turn changed.");
+   await b.nextTurn();
+  }finally{
+   // Restore a skipped attack if advancement was cancelled by another module.
+   if(skip&&b.combatant===c&&state(b)?.key===req.key&&plan(c)?.status==="skipped"&&plan(c).stamp===p.stamp)
+    await c.update({[path]:JSON.stringify(p)},{turnEvents:false});
+  }
+ });
+}
+export function listenEndTurn(){
+ Hooks.on("createChatMessage",async(msg,opts,id)=>{
+  if(!gm()||msg.author?.id!==id)return;
+  const req=msg.getFlag(ns,"endTurn");
+  if(!req)return;
+  try{await applyEndTurn(req,msg.author)}
+  catch{await ChatMessage.create({whisper:[id,game.user.id],content:"Could not end turn. Check the active turn and pending action."})}
+ });
+}
 function button(root,title,fn){
  const btn=document.createElement("button");
  btn.type="button";btn.textContent=title;
@@ -332,6 +386,7 @@ export function register(dispatch,resolve,warriorText=()=>""){
    const count=warriorText(c.actor);
    if(count)bar(root,count);
    if(gm())button(root,"Morale / Status",()=>manage(c));
+   if(canEndTurn(c))button(root,"End Turn",()=>endTurn(c));
    if(p){
     if(!s.open&&gm()&&b.combatant===c&&monsterAttack(c,p))button(root,"Roll "+p.label,()=>{
      check(c===b.combatant&&plan(c)?.stamp===p.stamp,"Turn changed.");

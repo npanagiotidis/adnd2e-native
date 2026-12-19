@@ -1,3 +1,6 @@
+import {spellCards,quickKey,bindPlayer} from "./player-sheet.mjs";
+import {endTurn} from "./declarations.mjs";
+import {findMember} from "./tactics.mjs";
 import {readAttack,bindAttack} from "./attack-shortcuts.mjs";
 import {eligible as canBuildCharacter} from "./character-builder.mjs";
 import {encounter} from "./raven-encounters.mjs";
@@ -155,11 +158,15 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
  static PARTS={record:{template:"systems/adnd2e-native/record.hbs"}};
  page=null;
  bookOpen=false;
+ spellFilters={};
  picks=new Map();
  async _prepareContext(opts){
   const ctx=await super._prepareContext(opts);
   const a=this.document,s=a.system,base=a.toObject().system,id=s.identity;
   const monster=game.user.isGM?monsterView(a):null;
+  const playerSheet=a.type==="character"&&!a.getFlag?.("adnd2e-native","partyVault");
+  const magic=magicView(a),deck=spellCards(magic);
+  if(!this.page&&playerSheet&&s.resources.hitPoints.max>0&&!game.user.isGM)this.page="Play";
   this.page??=monster?"Monster":a.getFlag?.("adnd2e-native","partyVault")?"Inventory":"Character";
   const r=a.items.get(id.raceItemId);
   const select=(name,issue="")=>({name,issue,selected:id.race===name||id.className===name||id.alignment===name});
@@ -168,9 +175,9 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    bodies:bodies.map(name=>({name,selected:name===s.training.criticalBody})),
    sizes:["T","S","M","L","H","G"].map(name=>({name,selected:name===s.training.size})),
    creation:creation&&a.type==="character"&&!a.isToken,research:researchView(a),scribe:scribe&&a.type==="character"&&!a.isToken,brew:brew&&a.type==="character"&&!a.isToken,itemSaves:itemSavesEnabled(),shopGM:game.user.isGM&&!a.isToken&&!a.hasPlayerOwner&&!a.getFlag?.("adnd2e-native","partyVault"),load:rules(a),npc:a.type==="npc",catalog:catalog.map(({name,type,system:v},index)=>({index,label:name+(v.quantity?" × "+v.quantity:"")+" · "+v.price*(v.quantity??1)/100+" gp"+(v.damageRoll?" · "+v.damageRoll+" / "+v.damageLarge:type==="armor"?" · "+(v.shield?"shield +":"AC ")+v.armorValue:"")})).filter(row=>equipmentAllowed(catalog[row.index])).sort((a,b)=>a.label.localeCompare(b.label)),
-   battlefield:battlefieldView(),activeSpells:activeSpells(a),moves:maneuverView(a),prof,ab:abilityView(a),wornAC:equipmentAC(a),weapon:worn(a,"weapon")?.name,armor:worn(a,"armor")?.name,feat:features(a),play:playView(a),summoned:s.training.summoned==="Yes",magic:magicView(a),bookOpen:this.bookOpen,person:a.name,portrait:a.img,editable:this.isEditable,
+   battlefield:battlefieldView(),activeSpells:activeSpells(a),moves:maneuverView(a),prof,ab:abilityView(a),wornAC:equipmentAC(a),weapon:worn(a,"weapon")?.name,armor:worn(a,"armor")?.name,feat:features(a),play:playView(a),summoned:s.training.summoned==="Yes",magic,deck,playerSheet,bookOpen:this.bookOpen,person:a.name,portrait:a.img,editable:this.isEditable,
    damageTypes:Object.entries(damageTypes).map(([key,label])=>({key,label,selected:key===s.monster?.breathType})),damageRates:monster?rateRows(s.monster):[],
-   monster,pages:(monster?["Monster",...tabs]:a.type==="character"?[...tabs.slice(0,5),"Companions",...tabs.slice(5)]:tabs).map(name=>({name,current:this.page===name})),
+   monster,pages:(monster?["Monster",...tabs]:a.type==="character"?[...(playerSheet?["Play"]:[]),...tabs.slice(0,5),"Companions",...tabs.slice(5)]:tabs).map(name=>({name,current:this.page===name})),
    races:Object.keys(races).map(n=>select(n,raceIssue(base.abilities,n))),
    classes:options(base.abilities,id.race,id.alignment).map(c=>({...select(c.name,c.issue),limit:c.limit})),
    aligns:alignments.map(n=>select(n)),
@@ -187,7 +194,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
   const root=this.element.querySelector(".ledger");
   bindMagicDrop(root,this.document);
   const show=()=>{for(const el of root.querySelectorAll("[data-page]"))el.hidden=el.dataset.page!==this.page;
-   for(const el of root.querySelectorAll("[data-nav]"))el.classList.toggle("chosen",el.dataset.nav===this.page)};
+   for(const el of root.querySelectorAll("nav [data-nav]"))el.classList.toggle("chosen",el.dataset.nav===this.page)};
   show();
   const book=root.querySelector(".spellbook");
   if(book)book.ontoggle=()=>{if(book.isConnected)this.bookOpen=book.open};
@@ -238,6 +245,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    }catch(err){warn(err.message);this.render({force:true})}
   };
   bindAttack(root,this.document);
+  if(ctx.playerSheet)bindPlayer(root,this.document,ctx.deck,this.spellFilters,this.isEditable);
   const technique=root.querySelector('[data-input="technique"]');
   if(technique){
    const sync=()=>{
@@ -251,12 +259,16 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
   root.onclick=async e=>{
    const btn=e.target.closest("button");if(!btn)return;
    const {nav,cmd,arg,magic,list,id}=btn.dataset;
-   if(nav){this.page=nav;show();return}
+   if(nav){
+    this.page=nav;show();root.querySelector("main").scrollTop=0;return;
+   }
    if(!this.isEditable||(!cmd&&!magic)||this.busy)return;
    const a=this.document;
    const number=k=>Number(root.querySelector("[data-input='"+k+"']").value)||0;
    this.busy=true;
    try{
+    if(cmd==="openBattle")return Hooks.callAll("adnd2eOpenBattle");
+    if(cmd==="endTurn")return await endTurn(findMember(a));
     if(cmd==="character-builder")return await (await import("./builder-window.mjs")).openBuilder(a);
     if(cmd==="light")return await requestLight(a,arg,btn.dataset.scene,id);
     if(cmd==="mount"){
@@ -287,7 +299,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
      const opts=Object.fromEntries(["key","mode","source","success","fail"].map(k=>[k,field(k).value.trim()]));
      return await conditionAction(a,{...opts,rounds:field("rounds").valueAsNumber,bonus:field("bonus").valueAsNumber});
     }
-    if(blocked(a)&&(["use","turn","privateSearch","skill","check","psionic","attack","classAction"].includes(cmd)||magic==="cast"||magic==="area"))return warn("Unable to act. Check recovery in Combat and active conditions.");
+    if(blocked(a)&&(["use","turn","privateSearch","skill","check","psionic","attack","classAction"].includes(cmd)||magic==="cast"||magic==="area"||magic==="counter"))return warn("Unable to act. Check recovery in Combat and active conditions.");
     if(cmd==="abilityRoll"){
      if(blocked(a)&&!["shock","survive"].includes(arg))return warn("Unable to act.");
      return await abilityRoll(a,arg,root);
@@ -388,7 +400,17 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
     if(magic){
      const pick=list?root.querySelector('[data-pick="'+list+'"]').value:id;
      const damage=root.querySelector('[data-input="damage"]')?.valueAsNumber??0;
-     await spellAction(a,magic,pick,damage,root.querySelector('[data-school="'+list+'"]')?.value,!!root.querySelector("[data-rear-spell]")?.checked);
+     if(magic==="finish"&&ctx.magic.ready<ctx.magic.limit){
+      const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Finish preparation?"},
+       content:"<p>Unused slots will be locked until your next Long Rest.</p>",defaultYes:false,rejectClose:false});
+      if(!ok)return;
+     }
+     const fast=btn.hasAttribute("data-fast-spell")?quickKey(a,ctx.deck.cards.find(s=>s.id===pick)):null;
+     const prior=this.page;
+     if(magic==="finish"&&ctx.playerSheet)this.page="Play";
+     try{
+      await spellAction(a,magic,pick,damage,root.querySelector('[data-school="'+list+'"]')?.value,!!root.querySelector("[data-rear-spell]")?.checked,fast);
+     }catch(error){this.page=prior;throw error}
     }
     if(cmd==="attack")return await dispatch(a,readAttack(root));
     if(cmd==="item")a.items.get(arg)?.sheet.render(true);
