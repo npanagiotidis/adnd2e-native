@@ -55,6 +55,10 @@ const click=async(build="next")=>{panel._replaceHTML(panel.html,{querySelector:(
 await click();
 for(const [name,value] of [["race","Human"],["className","Fighter"]])root.onchange({target:{name,value}});
 await click();assert.match(panel.html,/Weapon proficiencies/);
+assert.match(panel.html,/aria-current="step" class="current">3 Training/);
+assert.match(panel.html,/<main tabindex="0" aria-label="Training"[^>]+overflow:auto/);
+assert.match(panel.html,/<\/main><footer>.*Back.*Continue/);
+assert.match(panel.html,/Shared INT slots/);
 await click();await click("funds");await click("back");await click();
 assert.match(panel.html,/40 gp/);
 await click();assert.match(panel.html,/Base saves/);assert(eligible(actor));

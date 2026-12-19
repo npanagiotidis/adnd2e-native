@@ -1,0 +1,51 @@
+.ledger button.cb-launch,.adnd-builder-window .native-builder button[data-build=next]{background:#64202d;color:#fff4d8;border:1px solid #dfbc76;font-weight:bold}
+.adnd-builder-window .native-builder{height:100%;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#f4efe2;color:#30271f;line-height:1.45}
+.adnd-builder-window .native-builder nav,.adnd-builder-window .native-builder footer,.adnd-builder-window .native-builder .cb-line,.adnd-builder-window .native-builder .cb-row{display:flex;align-items:center;gap:8px}
+.adnd-builder-window .native-builder nav{background:#40252a;color:#fff4d8;gap:0}
+.adnd-builder-window .native-builder nav span{flex:1;padding:11px 2px;text-align:center;border-bottom:3px solid transparent}
+.adnd-builder-window .native-builder nav .current{background:#64202d;border-color:#dfbc76;font-weight:bold}
+.adnd-builder-window .native-builder main{overflow:auto;padding:16px}
+.adnd-builder-window .native-builder footer{padding:10px 16px;justify-content:space-between;border-top:1px solid #ad9376}
+.adnd-builder-window .native-builder h3{margin:16px 0 8px;color:#64202d;text-shadow:none}
+.adnd-builder-window .native-builder summary{cursor:pointer;font-weight:bold}
+.adnd-builder-window .native-builder .cb-line{align-items:flex-end;margin-bottom:12px}
+.adnd-builder-window .native-builder label,.adnd-builder-window .native-builder .cb-row span{flex:1;min-width:0;font-weight:bold}
+.adnd-builder-window .native-builder .cb-row{padding:6px 0;border-bottom:1px solid #ccbba6;overflow-wrap:anywhere}
+.adnd-builder-window .native-builder :is(input,select,button){border:1px solid #ad9376;border-radius:4px;background:#fffaf0;color:#30271f;width:100%;min-width:0;margin:0}
+.adnd-builder-window .native-builder button{width:auto;padding:0 10px;background:#efdfc3}
+.adnd-builder-window .native-builder button:disabled{opacity:1;color:#635b53;background:#e6e1d7;border-color:#bdb5a8;cursor:not-allowed}
+.adnd-builder-window .native-builder button:enabled:hover,.ledger button.cb-launch:hover{color:white;background:#803342}
+.adnd-builder-window .native-builder .cb-scores{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:12px 0}
+.adnd-builder-window .native-builder .cb-scores div{display:grid;gap:5px;text-align:center;border:1px solid #ccbba6;padding:8px 4px;background:#fff9ed}
+.adnd-builder-window .native-builder .cb-scores :is(input,b){text-align:center;font-size:20px;color:#64202d}
+.adnd-builder-window .native-builder .cb-scores button{padding:0 2px}
+.adnd-builder-window .native-builder .cb-totals{background:#e8d9bf;border-left:4px solid #64202d;padding:10px;margin:12px 0;font-weight:bold}
+
+.application.adnd-builder-window{max-height:calc(100dvh - 16px);max-width:calc(100vw - 16px);min-width:min(340px,95vw);min-height:min(350px,90dvh)}
+.application.adnd-builder-window .window-content{min-height:0;padding:0;overflow:hidden}
+.adnd-builder-window .native-builder{container-type:inline-size;grid-template-columns:minmax(0,1fr);font-size:max(14px,1rem);color-scheme:light}
+.adnd-builder-window .native-builder main{scrollbar-gutter:stable;scrollbar-color:#83535a #e7dcc8;overscroll-behavior:contain}
+.adnd-builder-window .native-builder :focus-visible{outline:3px solid #12618d;outline-offset:1px}
+.adnd-builder-window .native-builder main:focus-visible{outline-offset:-3px}
+.adnd-builder-window .native-builder :is(button,input,select){min-height:34px;font:inherit;line-height:1.25}
+.adnd-builder-window .native-builder button{height:auto;white-space:normal;padding:5px 9px}
+.adnd-builder-window .native-builder option{color:#30271f;background:#fffaf0}
+.adnd-builder-window .native-builder option:disabled{color:#6e665d}
+.adnd-builder-window .native-builder :is(.cb-line,.cb-row){flex-wrap:wrap}
+.adnd-builder-window .native-builder .cb-line label{flex:1 1 155px;display:grid;gap:4px}
+.adnd-builder-window .native-builder .cb-row span{flex:1 1 115px}
+.adnd-builder-window .native-builder .cb-training{display:grid;gap:16px;margin-top:12px}
+.adnd-builder-window .native-builder .cb-training section{min-width:0;background:#fffaf0;padding:12px;border:1px solid #ccbba6;border-radius:6px}
+.adnd-builder-window .native-builder h3:first-child{margin-top:0}
+.adnd-builder-window .native-builder .cb-totals{margin-top:0}
+@container (min-width: 780px){
+ .adnd-builder-window .native-builder .cb-training{grid-template-columns:1fr 1fr}
+ .adnd-builder-window .native-builder [name=nw]{min-width:0}
+ .adnd-builder-window .native-builder label:has([name=nw]){flex-basis:100%}
+}
+@container (max-width: 595px){
+ .adnd-builder-window .native-builder .cb-scores{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .adnd-builder-window .native-builder nav span:not(.current){display:none}
+ .adnd-builder-window .native-builder main{padding:10px}
+ .adnd-builder-window .native-builder .cb-line label{flex-basis:100%}
+}

@@ -42,12 +42,13 @@ function training(d){
  const p=details(d).prof;
  if(!p.enabled)return '<p>This class has no automatic proficiency budget. Review training with the GM.</p>';
  const choices=p.options.filter(o=>!o.free);
- return '<div class="cb-totals">Weapons '+p.wpUsed+' / '+p.wp+' &middot; Nonweapon '+p.nwUsed+' / '+p.nw+' &middot; INT slots left '+p.left+'</div>'+
+ return '<div class="cb-totals" role="status">Weapon slots left '+p.wpLeft+' &middot; Nonweapon slots left '+p.nwLeft+' &middot; Shared INT slots '+p.left+'</div>'+
+ '<small>Both counts include the shared INT slots. '+(!p.wpLeft||!p.nwLeft?'Remove a choice to free up spent slots.':'')+'</small><div class="cb-training"><section>'+
  '<h3>Weapon proficiencies</h3><div class="cb-line">'+label("Weapon","wp",p.choices.map(n=>opt(n,n)).join(""))+btn("train","Train","",!p.wpLeft||!p.choices.length)+'</div>'+
  p.trained.map(t=>row(t.name+(t.special?" / Specialist":""),(t.canSpecialize?btn("specialize","Specialize +"+t.extra,t.name,p.wpLeft<t.extra):t.special?btn("unspecialize","Undo specialty"):"")+btn("removeWP","Remove",t.name))).join("")+
- '<h3>Nonweapon proficiencies</h3><div class="cb-line">'+label("Skill / cost","nw",choices.map(o=>opt(o.name,o.name+" / "+o.cost)).join(""))+'<label>Detail (optional)<input name="detail" maxlength="60" placeholder="Language, terrain..."></label>'+btn("learn","Learn","",!p.nwLeft)+'</div>'+
+ '</section><section><h3>Nonweapon proficiencies</h3><div class="cb-line">'+label("Skill / cost","nw",choices.map(o=>opt(o.name,o.name+" / "+o.cost)).join(""))+'<label>Detail (optional)<input name="detail" maxlength="60" placeholder="Language, terrain..."></label>'+btn("learn","Learn","",!p.nwLeft)+'</div>'+
  p.known.map(t=>row(t.name+(t.detail?" / "+t.detail:"")+(t.free?" (free)":"")+(t.target!=null?" / "+t.target+" or less":""),(t.ability?btn("improve","+1",t.index,!p.nwLeft):"")+(t.rank?btn("decrease","-1",t.index):"")+(t.index>=0?btn("removeNW","Remove",t.index):""))).join("")+
- '<p>Unused slots remain available on your sheet. Training does not add items to your inventory.</p>';
+ '</section></div><p>Unused slots remain available on your sheet. Training does not add items to your inventory.</p>';
 }
 function equipment(d){
  const m=details(d),cash=budget(d);
@@ -78,15 +79,22 @@ export function openBuilder(actor){
  const d=draft(actor);
  let step=0;
  class Builder extends foundry.applications.api.ApplicationV2{
-  static DEFAULT_OPTIONS={window:{title:"Character Builder",resizable:true},position:{width:640,height:575}};
+  static DEFAULT_OPTIONS={classes:["adnd-builder-window"],window:{title:"Character Builder",resizable:true},position:{width:Math.min(920,(globalThis.innerWidth||960)-32),height:Math.min(680,(globalThis.innerHeight||720)-40)}};
   async _renderHTML(){
-   return '<div class="native-builder"><nav>'+steps.map((s,i)=>'<span class="'+(step===i?"current":"")+'">'+(i+1)+' '+esc(s)+'</span>').join("")+'</nav><main>'+pages[step](d)+'</main><footer>'+btn("back","Back","",!step)+btn("next",step===4?"Finish & roll HP":"Continue")+'</footer></div>';
+   return '<div class="native-builder" style="display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;height:100%;overflow:hidden"><nav aria-label="Character creation steps">'+steps.map((s,i)=>'<span '+(step===i?'aria-current="step" ':'')+'class="'+(step===i?"current":"")+'">'+(i+1)+' '+esc(s)+'</span>').join(" ")+'</nav><main tabindex="0" aria-label="'+esc(steps[step])+'" style="min-height:0;overflow:auto">'+pages[step](d)+'</main><footer>'+btn("back","Back","",!step)+btn("next",step===4?"Finish & roll HP":"Continue")+'</footer></div>';
   }
   _replaceHTML(html,content){
    const scroll=content.querySelector("main")?.scrollTop??0;
+   const active=content.ownerDocument?.activeElement;
+   const field=active?.name,command=active?.dataset?.build,arg=active?.dataset?.arg;
    content.innerHTML=html;
    const root=content.querySelector(".native-builder"),read=k=>root.querySelector('[name="'+k+'"]')?.value;
-   if(this.previous===step)root.querySelector("main").scrollTop=scroll;
+   const main=root.querySelector("main");
+   if(this.previous===step){
+    main.scrollTop=scroll;
+    const match=[...(root.querySelectorAll?.("input,select,button")??[])].find(el=>!el.disabled&&(field?el.name===field:command&&el.dataset.build===command&&el.dataset.arg===arg));
+    (match??main).focus?.({preventScroll:true});
+   }else if(this.previous!=null)main.focus?.({preventScroll:true});
    this.previous=step;
    const refresh=()=>this.render({force:false});
    root.oninput=e=>{

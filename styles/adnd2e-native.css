@@ -321,25 +321,3 @@
 #adnd2e-battle .bb-casting select[data-spell-level] {flex:0 0 105px;min-width:0}
 #adnd2e-battle .bb-roll {font-variant-numeric:tabular-nums}
 
-.ledger button.cb-launch,.native-builder button[data-build=next]{background:#64202d;color:#fff4d8;border:1px solid #dfbc76;font-weight:bold}
-.native-builder{height:100%;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#f4efe2;color:#30271f;line-height:1.45}
-.native-builder nav,.native-builder footer,.native-builder .cb-line,.native-builder .cb-row{display:flex;align-items:center;gap:8px}
-.native-builder nav{background:#40252a;color:#fff4d8;gap:0}
-.native-builder nav span{flex:1;padding:11px 2px;text-align:center;border-bottom:3px solid transparent}
-.native-builder nav .current{background:#64202d;border-color:#dfbc76;font-weight:bold}
-.native-builder main{overflow:auto;padding:16px}
-.native-builder footer{padding:10px 16px;justify-content:space-between;border-top:1px solid #ad9376}
-.native-builder h3{margin:16px 0 8px;color:#64202d;text-shadow:none}
-.native-builder summary{cursor:pointer;font-weight:bold}
-.native-builder .cb-line{align-items:flex-end;margin-bottom:12px}
-.native-builder label,.native-builder .cb-row span{flex:1;min-width:0;font-weight:bold}
-.native-builder .cb-row{padding:6px 0;border-bottom:1px solid #ccbba6;overflow-wrap:anywhere}
-.native-builder :is(input,select,button){border:1px solid #ad9376;border-radius:4px;background:#fffaf0;color:#30271f;width:100%;min-width:0;margin:0}
-.native-builder button{width:auto;padding:0 10px;background:#efdfc3}
-.native-builder button:disabled{opacity:.5}
-.native-builder button:enabled:hover,.ledger button.cb-launch:hover{color:white;background:#803342}
-.native-builder .cb-scores{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:12px 0}
-.native-builder .cb-scores div{display:grid;gap:5px;text-align:center;border:1px solid #ccbba6;padding:8px 4px;background:#fff9ed}
-.native-builder .cb-scores :is(input,b){text-align:center;font-size:20px;color:#64202d}
-.native-builder .cb-scores button{padding:0 2px}
-.native-builder .cb-totals{background:#e8d9bf;border-left:4px solid #64202d;padding:10px;margin:12px 0;font-weight:bold}
