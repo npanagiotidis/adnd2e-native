@@ -40,6 +40,24 @@ function member(a,b=game.combat){
 }
 import {plan,stance,unable,movement,initiatives,manage,rollSurprise} from "./tactics.mjs";
 export {plan};
+export function playerAttack(c,p=plan(c)){
+ return c?.actor?.type==="character"&&p?.status==="pending"&&p.x.name==="Attack"&&!p.x.routine&&!p.x.breath&&!p.x.pursuit&&p.x.technique!=="parry"&&
+  (c.actor.hasPlayerOwner||game.users?.get?.(p.author)?.isGM===false);
+}
+function startTurn(b,resolve){
+ if(!playerAttack(b.combatant))return execute(b,resolve);
+}
+export function attackRequest(a,x){
+ if(x.name!=="Attack"||x.id||x.routine||x.breath||x.pursuit)return;
+ const c=member(a),p=plan(c);
+ if(!playerAttack(c,p))return;
+ const s=state(c.parent);
+ check(!s.open,"Initiative already rolled for "+p.label+". Wait for the GM to begin turns.");
+ check(c===c.parent.combatant,"Wait for your turn to roll "+p.label+".");
+ check(p.gear===gear(a,p.x),"Restore the declared weapon and ammunition.");
+ check(p.stamp&&game.users.activeGM,"An active GM and a valid declaration are required.");
+ return {name:"Attack",turnKey:s.key,rollPlan:p.stamp,locked:p.targets.length>0};
+}
 export async function prepare(a,x,name){
  if(["Turn undead","Holy water"].includes(name)&&game.combat?.started){
   const c=member(a);
@@ -78,6 +96,13 @@ export async function prepare(a,x,name){
 }
 export function route(a,x,tokens,name,author,resolve){
  const c=member(a),b=c?.parent,s=state(b);
+ if(x.rollPlan){
+  const p=plan(c);
+  check(gm()&&name==="Attack"&&!x.id&&c&&b===game.combat&&c===b.combatant&&!s.open&&s.key===x.turnKey&&playerAttack(c,p)&&p.stamp===x.rollPlan,"Attack already resolved or turn changed.");
+  check(!c.defeated&&!unable(c)&&a.testUserPermission(game.users.get(author),"OWNER"),"Cannot roll this attack.");
+  check(tokens.length<=1&&tokens.every(t=>(t.document??t).parent?.id===(b.scene??canvas.scene)?.id),"Choose one target in this scene.");
+  return execute(b,resolve,tokens);
+ }
  if(x.id){
   if(x.scroll){
    scrollSpell(a,x);
@@ -186,7 +211,7 @@ export async function interrupt(a){
  await c.update({[path]:JSON.stringify({...p,status:"interrupted"})});
  await ChatMessage.create({content:foundry.utils.escapeHTML(a.name+" · Interrupted · "+p.label),...(c.hidden?{whisper:[game.user.id]}:{})});
 }
-export async function execute(b,resolve){
+export async function execute(b,resolve,fallback=[]){
  const c=b.combatant,p=plan(c);
  if(!gm()||b!==game.combat||!state(b)||state(b).open||unable(c)||p?.status!=="pending"||c.defeated||!c.actor)return;
  const a=c.actor,raw=c.getFlag(ns,"plan");
@@ -195,6 +220,7 @@ export async function execute(b,resolve){
   check(t?.actor?.uuid===uuid,"Declared target changed or vanished.");
   return t.object??t;
  });
+ if(!p.targets.length&&playerAttack(c,p))targets.push(...fallback);
  if(p.x.name==="Other"&&p.x.potion)return queue(async()=>{
   if(!gm()||b!==game.combat||c!==b.combatant||state(b)?.key!==p.key||state(b).open||c.getFlag(ns,"plan")!==raw||c.defeated)return;
   const user=game.users.get(p.author);
@@ -203,7 +229,7 @@ export async function execute(b,resolve){
   await c.update({[path]:JSON.stringify({...p,status:"done"})});
  });
  return tracked(a,targets,p.label,async()=>{
-  if(c!==b.combatant||state(b)?.key!==p.key||c.getFlag(ns,"plan")!==raw||c.defeated)return;
+  if(b!==game.combat||state(b)?.open||unable(c)||c!==b.combatant||state(b)?.key!==p.key||c.getFlag(ns,"plan")!==raw||c.defeated)return;
   const user=game.users.get(p.author);
   check(user&&a.testUserPermission(user,"OWNER"),"Declaration owner changed.");
   if(p.x.id){
@@ -248,7 +274,7 @@ export async function begin(b,resolve){
   await b.updateEmbeddedDocuments("Combatant",updates,{turnEvents:false});
   await b.update({turn:0,[phase]:{...s,open:false}});
  });
- return execute(b,resolve);
+ return startTurn(b,resolve);
 }
 function button(root,title,fn){
  const btn=document.createElement("button");
@@ -272,7 +298,7 @@ export function register(dispatch,resolve){
   }).catch(warn);
  });
  Hooks.on("combatTurnChange",(b,prev,cur)=>{
-  if(prev?.combatantId!==cur?.combatantId)return execute(b,resolve).catch(warn);
+  if(prev?.combatantId!==cur?.combatantId)return startTurn(b,resolve)?.catch(warn);
  });
  Hooks.on("renderCombatTracker",(app,html)=>{
   html.querySelectorAll(".native-plans").forEach(el=>el.remove());
@@ -298,6 +324,7 @@ export function register(dispatch,resolve){
    if(stance(c)&&(!p||!p.x.charge&&!p.x.retreat))root.prepend(stance(c)+" · ");
    if(gm())button(root,"Morale / Status",()=>manage(c));
    if(p){
+    if(!s.open&&b.combatant===c&&playerAttack(c,p))button(root,"Roll "+p.label,()=>dispatch(c.actor,{name:"Attack"}));
     root.title="Speed / time "+p.speed+" · Total modifier "+p.mod+" · "+p.targets.map(([id])=>(b.scene??canvas.scene)?.tokens.get(id)?.name??"?").join(", ");
     if(gm()&&p.status==="pending")button(root,"Clear",()=>queue(async()=>{
      check(plan(c)?.status==="pending"&&state(b)?.key===s.key,"Action changed.");

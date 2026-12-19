@@ -321,3 +321,10 @@
 #adnd2e-battle .bb-casting select[data-spell-level] {flex:0 0 105px;min-width:0}
 #adnd2e-battle .bb-roll {font-variant-numeric:tabular-nums}
 
+
+.ledger [data-quick-strike]{background:#f5edda;color:#372416;padding:12px;border:1px solid #bb9866;border-left:4px solid #64202d;border-radius:4px;margin:6px 0}
+.ledger [data-quick-strike] .row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.ledger [data-quick-strike] button{min-height:36px;height:auto;white-space:normal;flex:1 1 145px}
+.ledger [data-quick-strike] [data-cmd=attack]{background:#64202d;color:#fff4d8;font-weight:bold}
+.ledger [data-quick-strike] [data-favorite]{cursor:grab;background:#ead4a6;color:#432910}
+.ledger [data-strike-info]{margin-top:5px;font-weight:bold;overflow-wrap:anywhere}

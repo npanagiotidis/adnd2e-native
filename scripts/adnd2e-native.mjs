@@ -1,3 +1,4 @@
+import {registerShortcuts} from "./attack-shortcuts.mjs";
 import {registerArtUpgrade} from "./art-upgrade.mjs";
 import {registerEquipment} from "./equipment-library.mjs";
 import {registerSpellLibrary} from "./spell-library.mjs";
@@ -270,6 +271,7 @@ Hooks.once("init", () => {
    const cap=Math.max(0,hp.max-value-(patch.system?.monster?.holyLoss??a.system.monster?.holyLoss??0));
    if(loss>cap)(patch.system.training??={}).exposureLoss=cap;
   });
+  registerShortcuts(dispatch);
   registerCompanions();
   registerTurning();
   registerItemSaves(linkSaveCard);

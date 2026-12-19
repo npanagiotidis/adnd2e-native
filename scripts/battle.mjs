@@ -52,7 +52,7 @@ import {dispatch,resolve,playView} from "./play.mjs";
 import {worn} from "./items.mjs";
 import {magicView,spellAction} from "./magic.mjs";
 import {plan,unable,stance,manage,initiatives,rollSurprise} from "./tactics.mjs";
-import {execute,begin,castingTime} from "./declarations.mjs";
+import {playerAttack,execute,begin,castingTime} from "./declarations.mjs";
 import {phase,visibleTurns,listenDelay,delay,targetToken,toggleTarget,readiness,declaredTargets} from "./battle-actions.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native",gm=()=>game.user===game.users.activeGM;
@@ -103,6 +103,7 @@ function controls(c,s,spell,potion,level){
  }else if(!s.open&&gm()&&game.combat.combatant===c&&p?.status==="pending")html+=button("discard","Clear pending action");
  if(s.open&&p)return html+'<div class="bb-actions">'+button("delay",p.delayed?"Cancel Delay":"Delay Action","bb-main")+(gm()?button("clear","Clear declaration"):"")+'</div><small>Delay moves this action after normal declarations without a new roll.</small>';
  if(!s.open){
+  if(playerAttack(c,p))return html+(game.combat.combatant===c?button("rollPlan","Roll "+p.label,"bb-main"):"<p>Ready to roll on your turn.</p>");
   if(game.combat.combatant===c&&p?.status==="done"&&p.x.name==="Attack"&&p.x.technique!=="parry"&&!p.x.routine&&!p.x.charge&&attack){
    const v=playView(a);
    if(v.maximum>v.used)html+=button("attack",attack+" ("+(v.maximum-v.used)+" left)","bb-main");
@@ -213,6 +214,10 @@ export function registerBattle(){
      if(!can(c))return;
      if(el.dataset.row){this.selected=c.id;this.spell=null;this.level=0;return}
      const a=c.actor;
+     if(cmd==="rollPlan"){
+      if(s?.open||b.combatant!==c||!playerAttack(c)||plan(c).stamp!==root.dataset.stamp)throw Error("Turn changed.");
+      return await dispatch(a,{name:"Attack"});
+     }
      if(cmd==="sheet")return a.sheet.render({force:true});
      if(cmd==="status"&&gm())return await manage(c);
      if(cmd==="delay"){if(plan(c)?.stamp!==root.dataset.stamp)throw Error("Declaration changed.");return await delay(c)}

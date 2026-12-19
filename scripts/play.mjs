@@ -43,7 +43,7 @@ import {intelligence,wisdom,defense,dexterity,regenerate,score as stat} from "./
 import {checkAid,firstAid,aidAction,bleedRound,isDead,reconcileHP} from "./dying.mjs";
 import {markDeath,revivals,lifeView,lifeAction,planRevival,revive} from "./revival.mjs";
 import {castDefense,defenseView,shielded,magicImpact,imageTarget} from "./defenses.mjs";
-import {prepare,route,interrupt,register} from "./declarations.mjs";
+import {attackRequest,prepare,route,interrupt,register} from "./declarations.mjs";
 import {tracked,includeActor} from "./history.mjs";
 import {attack} from "./attack.mjs";
 import {shockChance} from "./spells.mjs";
@@ -334,6 +334,13 @@ function identify(a,x){
  return {name:x.name,rank:classLevel(a,powerClass[x.name]),cost:x.name==="Lay on Hands"?"hands":null};
 }
 export async function dispatch(a,x,area=false,attackTarget=null){
+ const request=attackRequest(a,x);
+ if(request){
+  const tokens=request.locked?[]:Array.from(game.user.targets);
+  requireThat(tokens.length<=1&&tokens.every(t=>t.actor),"Select at most one target.");
+  if(game.user===game.users.activeGM)return route(a,request,tokens,"Attack",game.user.id,resolve);
+  return ChatMessage.create({speaker:{...ChatMessage.getSpeaker({actor:a}),scene:canvas.scene.id},content:esc("Roll declared attack - "+a.name),whisper:[game.users.activeGM.id,game.user.id],flags:{[ns]:{play:{...request,targets:tokens.map(t=>t.id)}}}});
+ }
  const action=identify(a,x);
  if(x.scroll){
   const reason=readingBlock(a)||castingBlock(a,{components:"V"},action.name);

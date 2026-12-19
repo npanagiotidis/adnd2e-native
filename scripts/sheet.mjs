@@ -1,3 +1,4 @@
+import {readAttack,bindAttack} from "./attack-shortcuts.mjs";
 import {eligible as canBuildCharacter} from "./character-builder.mjs";
 import {encounter} from "./raven-encounters.mjs";
 import {bindMagicDrop} from "./magic-library.mjs";
@@ -236,12 +237,13 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
     else await this.document.update({["system."+key]:val});
    }catch(err){warn(err.message);this.render({force:true})}
   };
+  bindAttack(root,this.document);
   const technique=root.querySelector('[data-input="technique"]');
   if(technique){
    const sync=()=>{
     for(const node of root.querySelectorAll("[data-move]"))node.hidden=!node.dataset.move.split(" ").includes(technique.value);
     const button=root.querySelector('[data-cmd="attack"]');
-    button.textContent=technique.value?"Use "+technique.selectedOptions[0].textContent:"Attack - auto damage on hit";
+    if(!root.querySelector("[data-quick-strike]"))button.textContent=technique.value?"Use "+technique.selectedOptions[0].textContent:"Attack - auto damage on hit";
    };
    technique.addEventListener("change",sync);
    sync();
@@ -388,13 +390,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
      const damage=root.querySelector('[data-input="damage"]')?.valueAsNumber??0;
      await spellAction(a,magic,pick,damage,root.querySelector('[data-school="'+list+'"]')?.value,!!root.querySelector("[data-rear-spell]")?.checked);
     }
-    if(cmd==="attack"){
-     const value=k=>root.querySelector('[data-input="'+k+'"]')?.value;
-     const maneuver=value("maneuver"),checked=k=>!!root.querySelector("[data-input="+k+"]")?.checked;
-     return await dispatch(a,{name:"Attack",side:value("side"),height:value("height"),screen:value("screen"),technique:value("technique"),region:value("region"),offhand:value("offhand"),stationary:checked("stationary"),quadruped:checked("quadruped"),unaware:checked("unaware"),charge:maneuver==="charge",brace:maneuver==="brace",pursuit:maneuver==="pursuit",mode:value("mode"),ac:number("ac"),bonus:number("bonus"),
-      pointBlank:value("pointBlank"),ignoreShield:!!root.querySelector("[data-ignore-shield]")?.checked,denyDex:!!root.querySelector("[data-deny-dex]")?.checked,strBow:!!root.querySelector("[data-str-bow]")?.checked,rear:!!root.querySelector("[data-rear]")?.checked,projectile:!!root.querySelector("[data-projectile]")?.checked,enchanted:!!root.querySelector("[data-enchanted]")?.checked,
-      weapon:value("weapon"),damageType:value("damageType")||"",kind:value("kind"),damageRoll:value("damageRoll")||"",extra:!!root.querySelector("[data-extra]")?.checked});
-    }
+    if(cmd==="attack")return await dispatch(a,readAttack(root));
     if(cmd==="item")a.items.get(arg)?.sheet.render(true);
     if(game.user.isGM&&["healInjury","stopBlood"].includes(cmd))return await tracked(a,[],"Treat injury",async()=>{
      const effect=a.effects.get(arg),injury=effect?.getFlag("adnd2e-native","injury");

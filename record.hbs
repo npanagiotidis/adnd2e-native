@@ -297,6 +297,67 @@
 {{else}}Choose a PHB class in Character to allocate slots.{{/if}}
 </section>
 <section data-page="Combat">
+<div data-quick-strike>
+ <div><strong>{{#if play.form}}Natural attack{{else}}{{#if weapon}}{{weapon}}{{else}}Manual attack{{/if}}{{/if}}</strong> &middot; Speed {{s.combat.weaponSpeed}} &middot; THAC0 {{s.combat.thac0}}{{#if play.combat}} &middot; {{play.used}} / {{play.maximum}} attacks used{{/if}}</div>
+ <div data-strike-info role="status"></div>
+ <div class="row"><button type="button" data-cmd="attack">Attack</button>
+ {{#if editable}}{{#unless npc}}{{#if weapon}}{{#unless play.form}}<button type="button" draggable="true" data-favorite title="Drag to a hotbar slot or click to add"><i class="fa-solid fa-star"></i> Add to hotbar</button>{{/unless}}{{/if}}{{/unless}}{{/if}}</div>
+ <small>Choose a target, declare once, then roll on your turn. Attack options also apply to new shortcuts.</small>
+</div>
+<details class="environment"><summary><strong>Attack options</strong> &middot; modifiers, maneuvers and defenses</summary>
+{{#unless npc}}<label><input type="checkbox" data-field="resources.autoMove" {{#if s.resources.autoMove}}checked{{/if}}> Use racial MV for default base 12</label>{{/unless}}
+<p>Load · {{load.label}} · Attack {{s.combat.loadHit}} · AC +{{s.combat.loadAC}}</p>
+<div class="row"><label>Creature size<select data-field="training.size">{{#each sizes}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label>
+<span>Weapon speed +{{s.combat.weaponSpeed}}</span></div>
+{{#if shield}}<p>{{shield}} · frontal AC {{wornAC}}</p>{{/if}}
+{{#if ammo}}<p>Ammunition · {{ammo}}</p>{{/if}}{{#if armor}}<p>{{armor}} · AC {{wornAC}} · armor modifiers from Inventory</p>{{/if}}{{#if weapon}}<p>Equipped · {{weapon}} overrides manual attack category</p><button type="button" data-cmd="weaponDamage">Roll {{weapon}} damage only</button>{{/if}}
+<div class="row"><b>MV {{s.resources.movement}} · Initiative 1d10 + {{s.combat.weaponSpeed}} + ({{s.combat.initiativeModifier}})</b>
+<label>Base initiative modifier<input type="number" data-field="combat.initiativeModifier" value="{{base.combat.initiativeModifier}}"></label>
+<label>Years of magical aging<input type="number" min="0" data-field="training.magicalYears" value="{{base.training.magicalYears}}"></label></div>
+{{#if play.combat}}<div class="row"><b>{{play.used}} / {{play.maximum}} attacks this round</b><label><input type="checkbox" data-extra> Extra attack</label></div>{{/if}}
+<div class="pair">
+<label>THAC0<input data-field="combat.thac0" type="number" value="{{base.combat.thac0}}"></label>
+<label>Base AC before DEX<input data-field="combat.armorClass" type="number" value="{{base.combat.armorClass}}"></label>
+<label>Target AC if untargeted<input type="number" data-input="ac" value="10"></label>
+<label>Attack modifier<input type="number" data-input="bonus" value="0"></label>
+</div>
+<div class="pair">
+<label>Attack category<select data-input="weapon"><option>Other</option><option>Melee</option><option>Bow</option><option>Crossbow</option><option>Short sword</option><option>Long sword</option><option>Sling</option><option>Thrown</option></select></label>
+<label>Attacker species<select data-field="training.creature"><option value="">Use race</option>{{#each feat.creature}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label>
+<label>Summoned attacker<select data-field="training.summoned"><option>No</option><option {{#if summoned}}selected{{/if}}>Yes</option></select></label>
+<label>Opponent species<select data-input="kind"><option value="">Use target</option>{{#each feat.kinds}}<option>{{this}}</option>{{/each}}</select></label>
+<label>Situation<select data-input="mode"><option value="">Normal</option>{{#if feat.thief}}<option value="backstab">Backstab</option>{{/if}}<option value="aura">Apply paladin aura manually</option></select></label>
+</div>
+{{#unless weapon}}{{#unless play.form}}<label>Damage dice without equipment<input type="text" data-input="damageRoll" placeholder="1d6+1"></label><label>Damage type<select data-input="damageType"><option value="">Untyped</option><option value="B">Bludgeoning</option><option value="P">Piercing</option><option value="S">Slashing</option></select></label>{{/unless}}{{/unless}}
+<div class="row"><label><input type="checkbox" data-deny-dex> Deny DEX bonus</label>{{#unless weapon}}<label><input type="checkbox" data-str-bow> Bow fitted for STR</label>{{/unless}}<label><input type="checkbox" data-ignore-shield> Ignore equipped shield</label><label><input type="checkbox" data-rear> Outside frontal arc</label>
+<label><input type="checkbox" data-projectile> Thrown / other projectile</label>
+<label><input type="checkbox" data-enchanted> Magical or large missile</label></div>
+{{#if battlefield.enabled}}
+<details><summary>Battlefield &middot; facing, elevation and cover</summary>
+<div class="pair"><label>Approach<select data-input="side"><option value="auto">{{#if battlefield.facing}}Token rotation{{else}}Front by default{{/if}}</option><option value="front">Front</option><option value="left">Left flank</option><option value="right">Right flank</option><option value="rear">Rear</option></select></label>
+<label>Ground<select data-input="height"><option value="auto">Token elevation</option><option value="higher">Higher (+1)</option><option value="level">No bonus</option></select></label></div>
+<label>Missile protection<select data-input="screen"><option value="">Clear</option><option value="c25">Cover 25% (-2)</option><option value="c50">Cover 50% (-4)</option><option value="c75">Cover 75% (-7)</option><option value="c90">Cover 90% (-10)</option><option value="full">Full cover</option><option value="h25">Concealment 25% (-1)</option><option value="h50">Concealment 50% (-2)</option><option value="h75">Concealment 75% (-3)</option><option value="h90">Concealment 90% (-4)</option></select></label>
+<small>Automatic reach and range use the scene grid. Set cover manually. {{#if battlefield.friendly}}Friendly fire is on. Use Called Shot to avoid hitting an ally.{{/if}}</small>
+</details>{{/if}}
+<h3>Combat maneuvers</h3>
+{{#if moves.hold}}<p><strong>{{moves.hold}}</strong> &middot; MV 0</p>{{/if}}
+<label>Action<select data-input="technique">
+<option value="">Standard attack</option>
+<option value="called">Called Shot</option><option value="disarm">Disarm</option><option value="trip">Trip</option>
+<option value="shield">Shield Punch</option>{{#if play.combat}}<option value="parry">Parry</option>{{/if}}
+<option value="dual">Two-Weapon Fighting</option><option value="grapple">Grapple</option>
+<option value="lock">Wrestling &middot; Lock</option><option value="escape">Wrestling &middot; Escape</option><option value="release">Release hold</option>
+</select></label>
+<div data-move="called" hidden><label>Aim at<select data-input="region">{{#each moves.regions}}<option>{{this}}</option>{{/each}}</select></label><small>Attack -4, initiative +1. Arms and legs correspond to front and hind limbs on beasts.</small></div>
+<div data-move="dual" hidden><label>Off hand<select data-input="offhand">{{#each moves.offhands}}<option value="{{id}}">{{name}}</option>{{else}}<option value="">No eligible weapon</option>{{/each}}</select></label><small>Equip the main weapon only. Carry a smaller weapon or dagger outside a bag. No shield.</small></div>
+<div data-move="trip" hidden><div class="row"><label><input type="checkbox" data-input="stationary">Stationary</label><label><input type="checkbox" data-input="quadruped">4+ legs</label><label><input type="checkbox" data-input="unaware">Unaware</label></div></div>
+<small data-move="disarm" hidden>Opposed attack rolls against AC 0 and AC 4. A dropped weapon goes to Ground.</small>
+<small data-move="shield" hidden>Replace one attack with a 1d3 shield punch. Lose shield defense for this round.</small>
+<small data-move="parry" hidden>Full round defense. No target, movement, attacks or casting.</small>
+<small data-move="grapple" hidden>Free both hands. Target one opponent. On success both have MV 0.</small>
+<small data-move="lock escape release" hidden>Target your wrestling partner.</small>
+<button type="button" data-cmd="attack">Use selected attack</button></details>
+
 {{#unless npc}}<details class="environment"><summary><strong>Spell defenses</strong> &middot; MR {{#if s.training.lowerMR}}lowered{{else}}{{magicResistance}}%{{/if}}</summary><label><input type="checkbox" data-field="training.lowerMR" {{#if s.training.lowerMR}}checked{{/if}}> Lower magic resistance ({{magicResistance}}%) until unchecked</label>{{#if play.gm}}<label>Magic resistance % (0 uses racial value)<input type="number" min="0" max="100" step="1" data-field="training.magicResistance" value="{{base.training.magicResistance}}"></label><label>Immune through spell level (0 disables)<input type="number" min="0" max="9" step="1" data-field="training.immuneThrough" value="{{base.training.immuneThrough}}"></label>
 <label>Spell immunities<textarea rows="3" data-field="training.spellImmunities" placeholder="Fireball&#10;Magic Missile">{{base.training.spellImmunities}}</textarea></label>
 <small>One exact spell name per line. Letter case is ignored. Level limits use spell level, not caster level.</small>{{/if}}</details>{{/unless}}
@@ -403,59 +464,6 @@
 <label>Bed rest days left<input type="number" min="0" data-field="training.bedDays" value="{{s.training.bedDays}}"></label>
 <label><input type="checkbox" data-field="training.failedRevival" {{#if s.training.failedRevival}}checked{{/if}}> Failed survival</label>
 </div></details>{{/if}}</details>
-<h2>Attack roll</h2>
-{{#unless npc}}<label><input type="checkbox" data-field="resources.autoMove" {{#if s.resources.autoMove}}checked{{/if}}> Use racial MV for default base 12</label>{{/unless}}
-<p>Load · {{load.label}} · Attack {{s.combat.loadHit}} · AC +{{s.combat.loadAC}}</p>
-<div class="row"><label>Creature size<select data-field="training.size">{{#each sizes}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label>
-<span>Weapon speed +{{s.combat.weaponSpeed}}</span></div>
-{{#if shield}}<p>{{shield}} · frontal AC {{wornAC}}</p>{{/if}}
-{{#if ammo}}<p>Ammunition · {{ammo}}</p>{{/if}}{{#if armor}}<p>{{armor}} · AC {{wornAC}} · armor modifiers from Inventory</p>{{/if}}{{#if weapon}}<p>Equipped · {{weapon}} overrides manual attack category</p><button type="button" data-cmd="weaponDamage">Roll {{weapon}} damage only</button>{{/if}}
-<div class="row"><b>MV {{s.resources.movement}} · Initiative 1d10 + {{s.combat.weaponSpeed}} + ({{s.combat.initiativeModifier}})</b>
-<label>Base initiative modifier<input type="number" data-field="combat.initiativeModifier" value="{{base.combat.initiativeModifier}}"></label>
-<label>Years of magical aging<input type="number" min="0" data-field="training.magicalYears" value="{{base.training.magicalYears}}"></label></div>
-{{#if play.combat}}<div class="row"><b>{{play.used}} / {{play.maximum}} attacks this round</b><label><input type="checkbox" data-extra> Extra attack</label></div>{{/if}}
-<div class="pair">
-<label>THAC0<input data-field="combat.thac0" type="number" value="{{base.combat.thac0}}"></label>
-<label>Base AC before DEX<input data-field="combat.armorClass" type="number" value="{{base.combat.armorClass}}"></label>
-<label>Target AC if untargeted<input type="number" data-input="ac" value="10"></label>
-<label>Attack modifier<input type="number" data-input="bonus" value="0"></label>
-</div>
-<div class="pair">
-<label>Attack category<select data-input="weapon"><option>Other</option><option>Melee</option><option>Bow</option><option>Crossbow</option><option>Short sword</option><option>Long sword</option><option>Sling</option><option>Thrown</option></select></label>
-<label>Attacker species<select data-field="training.creature"><option value="">Use race</option>{{#each feat.creature}}<option {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label>
-<label>Summoned attacker<select data-field="training.summoned"><option>No</option><option {{#if summoned}}selected{{/if}}>Yes</option></select></label>
-<label>Opponent species<select data-input="kind"><option value="">Use target</option>{{#each feat.kinds}}<option>{{this}}</option>{{/each}}</select></label>
-<label>Situation<select data-input="mode"><option value="">Normal</option>{{#if feat.thief}}<option value="backstab">Backstab</option>{{/if}}<option value="aura">Apply paladin aura manually</option></select></label>
-</div>
-{{#unless weapon}}{{#unless play.form}}<label>Damage dice without equipment<input type="text" data-input="damageRoll" placeholder="1d6+1"></label><label>Damage type<select data-input="damageType"><option value="">Untyped</option><option value="B">Bludgeoning</option><option value="P">Piercing</option><option value="S">Slashing</option></select></label>{{/unless}}{{/unless}}
-<div class="row"><label><input type="checkbox" data-deny-dex> Deny DEX bonus</label>{{#unless weapon}}<label><input type="checkbox" data-str-bow> Bow fitted for STR</label>{{/unless}}<label><input type="checkbox" data-ignore-shield> Ignore equipped shield</label><label><input type="checkbox" data-rear> Outside frontal arc</label>
-<label><input type="checkbox" data-projectile> Thrown / other projectile</label>
-<label><input type="checkbox" data-enchanted> Magical or large missile</label></div>
-{{#if battlefield.enabled}}
-<details><summary>Battlefield &middot; facing, elevation and cover</summary>
-<div class="pair"><label>Approach<select data-input="side"><option value="auto">{{#if battlefield.facing}}Token rotation{{else}}Front by default{{/if}}</option><option value="front">Front</option><option value="left">Left flank</option><option value="right">Right flank</option><option value="rear">Rear</option></select></label>
-<label>Ground<select data-input="height"><option value="auto">Token elevation</option><option value="higher">Higher (+1)</option><option value="level">No bonus</option></select></label></div>
-<label>Missile protection<select data-input="screen"><option value="">Clear</option><option value="c25">Cover 25% (-2)</option><option value="c50">Cover 50% (-4)</option><option value="c75">Cover 75% (-7)</option><option value="c90">Cover 90% (-10)</option><option value="full">Full cover</option><option value="h25">Concealment 25% (-1)</option><option value="h50">Concealment 50% (-2)</option><option value="h75">Concealment 75% (-3)</option><option value="h90">Concealment 90% (-4)</option></select></label>
-<small>Automatic reach and range use the scene grid. Set cover manually. {{#if battlefield.friendly}}Friendly fire is on. Use Called Shot to avoid hitting an ally.{{/if}}</small>
-</details>{{/if}}
-<h3>Combat maneuvers</h3>
-{{#if moves.hold}}<p><strong>{{moves.hold}}</strong> &middot; MV 0</p>{{/if}}
-<label>Action<select data-input="technique">
-<option value="">Standard attack</option>
-<option value="called">Called Shot</option><option value="disarm">Disarm</option><option value="trip">Trip</option>
-<option value="shield">Shield Punch</option>{{#if play.combat}}<option value="parry">Parry</option>{{/if}}
-<option value="dual">Two-Weapon Fighting</option><option value="grapple">Grapple</option>
-<option value="lock">Wrestling &middot; Lock</option><option value="escape">Wrestling &middot; Escape</option><option value="release">Release hold</option>
-</select></label>
-<div data-move="called" hidden><label>Aim at<select data-input="region">{{#each moves.regions}}<option>{{this}}</option>{{/each}}</select></label><small>Attack -4, initiative +1. Arms and legs correspond to front and hind limbs on beasts.</small></div>
-<div data-move="dual" hidden><label>Off hand<select data-input="offhand">{{#each moves.offhands}}<option value="{{id}}">{{name}}</option>{{else}}<option value="">No eligible weapon</option>{{/each}}</select></label><small>Equip the main weapon only. Carry a smaller weapon or dagger outside a bag. No shield.</small></div>
-<div data-move="trip" hidden><div class="row"><label><input type="checkbox" data-input="stationary">Stationary</label><label><input type="checkbox" data-input="quadruped">4+ legs</label><label><input type="checkbox" data-input="unaware">Unaware</label></div></div>
-<small data-move="disarm" hidden>Opposed attack rolls against AC 0 and AC 4. A dropped weapon goes to Ground.</small>
-<small data-move="shield" hidden>Replace one attack with a 1d3 shield punch. Lose shield defense for this round.</small>
-<small data-move="parry" hidden>Full round defense. No target, movement, attacks or casting.</small>
-<small data-move="grapple" hidden>Free both hands. Target one opponent. On success both have MV 0.</small>
-<small data-move="lock escape release" hidden>Target your wrestling partner.</small>
-<button type="button" data-cmd="attack">Attack &middot; auto damage on hit</button>
 {{#if feat.thief}}<h2>Backstab</h2>{{/if}}
 {{#if feat.thief}}<div class="pair"><label>Base damage rolled<input type="number" min="1" data-input="baseDamage"></label><label>Other bonuses<input type="number" value="0" data-input="flatDamage"></label></div><button type="button" data-cmd="backDamage">Calculate backstab</button>{{/if}}
 <h2>Conditions and defenses</h2>
