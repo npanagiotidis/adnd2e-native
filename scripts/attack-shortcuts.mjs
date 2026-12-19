@@ -79,7 +79,7 @@ export function bindAttack(root,a){
   const waiting=playerAttack(c,p),current=c&&c.parent.combatant===c;
   btn.textContent=waiting?(s.open?"Declared - ":current?"Roll ":"Waiting - ")+p.label:(s?.open?"Declare ":"Roll ")+label;
   const targets=Array.from(game.user.targets??[]).map(t=>t.name).join(", ");
-  box.querySelector("[data-strike-info]").textContent=waiting?(s.open?"Waiting for Begin turns":current?"Your turn":"Waiting for your turn")+" / Initiative "+p.total+(p.targets.length?" / Declared target locked":" / "+(targets||"No target")):"Target - "+(targets||"None selected");
+  box.querySelector("[data-strike-info]").textContent=waiting?(s.open?"Waiting for Begin turns":current?"Your turn":"Waiting for your turn")+" / Initiative "+p.total+(p.targets.length?" / Change target in Battle (Shift+B)":" / "+(targets||"No target")):"Target - "+(targets||"None selected");
  };
  box.addEventListener("attackState",sync);
  root.querySelector("[data-input=technique]")?.addEventListener("change",sync);

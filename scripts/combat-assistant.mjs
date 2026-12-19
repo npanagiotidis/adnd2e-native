@@ -1,6 +1,6 @@
 import {phase,targetToken,visibleTurns} from "./battle-actions.mjs";
 import {plan,unable} from "./tactics.mjs";
-import {gear,castingTime} from "./declarations.mjs";
+import {gear,castingTime,playerAttack} from "./declarations.mjs";
 import {sequence} from "./monster.mjs";
 import {worn} from "./items.mjs";
 import {immobile,afraid} from "./conditions.mjs";
@@ -14,7 +14,7 @@ function available(c){
 function opponent(c,id,uuid){
  if(!id||!uuid)return;
  const other=c.parent.turns.find(t=>t.token?.id===id&&t.actor?.uuid===uuid);
- if(!other||other.defeated||uuid===c.actor.uuid)return;
+ if(!other||other.defeated||other.actor.system.resources?.hitPoints?.value<=0||uuid===c.actor.uuid)return;
  return targetToken(other);
 }
 // Rebuild a plain attack. Never replay a previous roll, modifier, special maneuver or resource use.
@@ -42,14 +42,41 @@ export function repeatAttack(c){
  return {request,token,label,stamp:p.stamp};
 }
 export function canRedirect(c,p=plan(c)){
- return gm()&&available(c)&&p?.status==="pending"&&standard(p.x)&&p.targets?.length===1&&(phase(c.parent).open||c.parent.combatant===c);
+ if(!available(c)||p?.status!=="pending"||!standard(p.x)||p.targets?.length!==1)return false;
+ if(phase(c.parent).open)return gm();
+ return c.parent.combatant===c&&(gm()||playerAttack(c,p));
 }
-export function changeTarget(c,stamp,token){
+export function listenRedirect(){
+ Hooks.on("createChatMessage",async(msg,opts,id)=>{
+  if(!gm()||msg.author?.id!==id)return;
+  const r=msg.getFlag(ns,"redirectAttack");
+  if(!r)return;
+  try{
+   const b=game.combat,c=b?.combatants.get(r.id);
+   if(!c||b.id!==r.combat||phase(b)?.key!==r.key)throw Error("Combat changed.");
+   await changeTarget(c,r.stamp,opponent(c,r.target,r.uuid),msg.author);
+  }catch{
+   await ChatMessage.create({whisper:[id,game.user.id],content:"Target unchanged. Check your turn and select one active opponent."});
+  }
+ });
+}
+export async function changeTarget(c,stamp,token,user=game.user){
+ if(!gm()){
+  const p=plan(c),host=game.users.activeGM;
+  if(!host||!canRedirect(c,p)||!stamp||stamp!==p.stamp||!token?.actor||opponent(c,token.id,token.actor.uuid)!==token||p.targets[0][0]===token.id)throw Error("On your turn, choose another visible opponent.");
+  const redirectAttack={combat:c.parent.id,key:p.key,id:c.id,stamp,target:token.id,uuid:token.actor.uuid};
+  return ChatMessage.create({whisper:[host.id,game.user.id],content:"Change target request: "+esc(c.name)+" &rarr; "+esc(token.name),flags:{[ns]:{redirectAttack}}});
+ }
  return queue(async()=>{
   const p=plan(c);
   if(!canRedirect(c,p)||!stamp||stamp!==p.stamp)throw Error("Declaration changed. Select the pending attack again.");
   if(!token||!token.actor||opponent(c,token.id,token.actor.uuid)!==token)throw Error("Select another active combatant in this scene.");
   if(p.targets[0][0]===token.id&&p.targets[0][1]===token.actor.uuid)throw Error("Already targeting this combatant.");
+  if(user!==game.user){
+   const b=c.parent,visible=visibleTurns(b,user);
+   if(!user?.active||!playerAttack(c,p)||phase(b).open||b.combatant!==c||!c.actor.testUserPermission(user,"OWNER")||
+      !visible.includes(c)||!visible.some(t=>t.token?.id===token.id))throw Error("Cannot change this target.");
+  }
   const revised={...p,stamp:foundry.utils.randomID(),targets:[[token.id,token.actor.uuid]]};
   await c.update({["flags."+ns+".plan"]:JSON.stringify(revised)},{turnEvents:false});
  });

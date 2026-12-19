@@ -42,10 +42,13 @@ import {plan,stance,unable,movement,initiatives,manage,rollSurprise} from "./tac
 export {plan};
 export function playerAttack(c,p=plan(c)){
  return c?.actor?.type==="character"&&p?.status==="pending"&&p.x.name==="Attack"&&!p.x.routine&&!p.x.breath&&!p.x.pursuit&&p.x.technique!=="parry"&&
-  (c.actor.hasPlayerOwner||game.users?.get?.(p.author)?.isGM===false);
+  (p.x.moveAttack||c.actor.hasPlayerOwner||game.users?.get?.(p.author)?.isGM===false);
 }
-function startTurn(b,resolve){
- if(!playerAttack(b.combatant))return execute(b,resolve);
+export function monsterAttack(c,p=plan(c)){
+ return c?.actor?.type==="npc"&&p?.status==="pending"&&p.x.name==="Attack"&&!p.x.id&&!p.x.breath&&!p.x.pursuit&&p.x.technique!=="parry";
+}
+export function startTurn(b,resolve){
+ if(!playerAttack(b.combatant)&&!monsterAttack(b.combatant))return execute(b,resolve);
 }
 export function attackRequest(a,x){
  if(x.name!=="Attack"||x.id||x.routine||x.breath||x.pursuit)return;
@@ -176,12 +179,13 @@ export function route(a,x,tokens,name,author,resolve){
    const speed=move?move.speed:x.routine?routineChoice(a,x).speed:x.breath?naturalSpeed(a):attack?Number(a.system.combat.weaponSpeed):x.time;
    check(Number.isInteger(speed)&&speed>=(other?-99:0)&&speed<=99,"Invalid speed or casting time.");
    const melee=attack&&!x.breath&&(x.routine||!x.projectile&&!x.enchanted&&!["Bow","Crossbow","Thrown","Sling"].includes(worn(a,"weapon")?.system.category||x.weapon));
+   if(x.moveAttack)check(melee&&!move&&!x.charge&&!x.brace&&!x.mode&&!x.extra&&!a.statuses?.has("prone")&&!a.system.training.bedDays&&movement(a)>0,"Move & Attack requires a mobile melee attacker.");
    const water=waterInitiative(a,melee);
    const mod=speed+Number(a.system.combat.initiativeModifier)+water;
    check(Number.isInteger(mod),"Invalid initiative modifier.");
    const roll=await new Roll("1d10 + ("+mod+")").evaluate();
    const label=x.scroll?"Scroll - "+name:x.breath?"Breath - "+breathPlan(a).shape:x.counter?"Counterspell":move?move.label:name==="First Aid"?"First Aid - "+tokens[0].actor.name:x.routine?routineChoice(a,x).label:attack?(x.charge?(mountId(a)?"Mounted charge MV ":"Charge MV ")+movement(a,"Charge")+" · ":x.brace?"Set vs charge · ":"")+(x.mode==="backstab"?"Backstab - ":"")+(a.system.training.transformed?"Natural attack":worn(a,"weapon")?.name??name):other?x.label:name;
-   const data={stamp:foundry.utils.randomID?.(),mount:x.charge?mountId(a):null,key:s.key,round:b.round,status:"pending",x,author,label,gear:x.breath?JSON.stringify(breathPlan(a)):x.routine?JSON.stringify(sequence(a)):attack?gear(a,x):null,
+   const data={stamp:foundry.utils.randomID?.(),mount:x.charge?mountId(a):null,key:s.key,round:b.round,status:"pending",x,author,label:x.moveAttack?"Move & Attack - "+label:label,gear:x.breath?JSON.stringify(breathPlan(a)):x.routine?JSON.stringify(sequence(a)):attack?gear(a,x):null,
     shieldId:move?.shield,targets:tokens.map(t=>[t.id,t.actor.uuid]),speed,mod,total:roll.total};
    await c.update({initiative:roll.total,[path]:JSON.stringify(data)},{turnEvents:false});
    return roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML("Initiative · "+label+(water?" - Underwater +4":"")),
@@ -217,7 +221,9 @@ export async function execute(b,resolve,fallback=[]){
  const a=c.actor,raw=c.getFlag(ns,"plan");
  const targets=p.targets.map(([id,uuid])=>{
   const t=(b.scene??canvas.scene)?.tokens.get(id);
-  check(t?.actor?.uuid===uuid,"Declared target changed or vanished.");
+  check(t?.actor?.uuid===uuid,"Target unavailable. Use Change target in Battle.");
+  if((monsterAttack(c,p)||playerAttack(c,p))&&!p.x.charge&&!p.x.brace&&!p.x.technique&&!p.x.mode)
+   check(!b.turns.some(v=>v.token?.id===id&&v.defeated)&&!(t.actor.system.resources?.hitPoints?.value<=0),"Target down. Use Change target in Battle.");
   return t.object??t;
  });
  if(!p.targets.length&&playerAttack(c,p))targets.push(...fallback);
@@ -314,7 +320,7 @@ export function register(dispatch,resolve){
   if(gm()){
    if(!s)button(top,"Open declarations",()=>{const data={};openRound(b,data);return b.update(data)});
    else if(s.open){button(top,"Surprise",()=>rollSurprise(b));button(top,"Begin turns",()=>begin(b,resolve))}
-   else button(top,"Retry current",()=>execute(b,resolve));
+   else if(!monsterAttack(b.combatant))button(top,"Retry current",()=>execute(b,resolve));
   }
   if(!s)return;
   for(const row of html.querySelectorAll("li[data-combatant-id]")){
@@ -324,6 +330,10 @@ export function register(dispatch,resolve){
    if(stance(c)&&(!p||!p.x.charge&&!p.x.retreat))root.prepend(stance(c)+" · ");
    if(gm())button(root,"Morale / Status",()=>manage(c));
    if(p){
+    if(!s.open&&gm()&&b.combatant===c&&monsterAttack(c,p))button(root,"Roll "+p.label,()=>{
+     check(c===b.combatant&&plan(c)?.stamp===p.stamp,"Turn changed.");
+     return execute(b,resolve);
+    });
     if(!s.open&&b.combatant===c&&playerAttack(c,p))button(root,"Roll "+p.label,()=>dispatch(c.actor,{name:"Attack"}));
     root.title="Speed / time "+p.speed+" · Total modifier "+p.mod+" · "+p.targets.map(([id])=>(b.scene??canvas.scene)?.tokens.get(id)?.name??"?").join(", ");
     if(gm()&&p.status==="pending")button(root,"Clear",()=>queue(async()=>{

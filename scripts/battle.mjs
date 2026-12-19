@@ -1,4 +1,4 @@
-import {repeatAttack,changeTarget,canRedirect,spellPicker} from "./combat-assistant.mjs";
+import {listenRedirect,repeatAttack,changeTarget,canRedirect,spellPicker} from "./combat-assistant.mjs";
 import {endRewards} from "./rewards.mjs";
 import {showLog} from "./combat-log.mjs";
 import {chooseGroup,actions as monsterActions} from "./monster-groups.mjs";
@@ -51,8 +51,8 @@ import {readyPotion} from "./potions.mjs";
 import {dispatch,resolve,playView} from "./play.mjs";
 import {worn} from "./items.mjs";
 import {magicView,spellAction} from "./magic.mjs";
-import {plan,unable,stance,manage,initiatives,rollSurprise} from "./tactics.mjs";
-import {playerAttack,execute,begin,castingTime} from "./declarations.mjs";
+import {movement,plan,unable,stance,manage,initiatives,rollSurprise} from "./tactics.mjs";
+import {monsterAttack,playerAttack,execute,begin,castingTime} from "./declarations.mjs";
 import {phase,visibleTurns,listenDelay,delay,targetToken,toggleTarget,readiness,declaredTargets} from "./battle-actions.mjs";
 import {queue} from "./queue.mjs";
 const ns="adnd2e-native",gm=()=>game.user===game.users.activeGM;
@@ -99,10 +99,12 @@ function controls(c,s,spell,potion,level){
   html+='<small class="bb-roll">d10 '+(p.total-p.mod)+' &nbsp; '+(p.mod<0?"-":"+")+' '+Math.abs(p.mod)+' modifier &nbsp; = '+p.total+' &middot; Speed / time '+p.speed+'</small>';
  }
  if(canRedirect(c)){
-  html+='<div class="bb-actions">'+button("redirect","Change target")+(s.open?"":button("discard","Clear pending action"))+'</div>';
+  html+='<div class="bb-actions">'+button("redirect","Change target")+(s.open||!gm()?"":button("discard","Clear pending action"))+'</div>';
  }else if(!s.open&&gm()&&game.combat.combatant===c&&p?.status==="pending")html+=button("discard","Clear pending action");
  if(s.open&&p)return html+'<div class="bb-actions">'+button("delay",p.delayed?"Cancel Delay":"Delay Action","bb-main")+(gm()?button("clear","Clear declaration"):"")+'</div><small>Delay moves this action after normal declarations without a new roll.</small>';
  if(!s.open){
+  if(gm()&&monsterAttack(c,p))return html+(game.combat.combatant===c?button("rollMonster","Roll "+p.label,"bb-main"):"<p>Roll manually on this monster’s turn.</p>");
+  if(p?.x.moveAttack&&game.combat.combatant===c&&playerAttack(c,p))html+="<p>Move your token up to half MV ("+movement(a)/2+"), check the target, then roll.</p>";
   if(playerAttack(c,p))return html+(game.combat.combatant===c?button("rollPlan","Roll "+p.label,"bb-main"):"<p>Ready to roll on your turn.</p>");
   if(game.combat.combatant===c&&p?.status==="done"&&p.x.name==="Attack"&&p.x.technique!=="parry"&&!p.x.routine&&!p.x.charge&&attack){
    const v=playView(a);
@@ -120,6 +122,7 @@ function controls(c,s,spell,potion,level){
  }
  if(gm()&&a.type==="npc"&&a.system.monster?.breathEnabled&&!t.transformed)html+=button("breath","Breath weapon / preview area");
  const actions=quickActions(a);
+ if(a.type==="character"&&actions.includes("Charge")&&movement(a)>0)html+=button("moveAttack","Move & Attack · MV "+movement(a)/2);
  if(actions.length)html+='<div class="bb-actions bb-tactics">'+actions.map(k=>button(k,k)).join("")+'</div>';
  const bottles=a.items.filter(readyPotion);
  if(bottles.length)html+='<div class="bb-spell"><select data-potion aria-label="Available potion">'+bottles.map(i=>'<option value="'+esc(i.id)+'" '+(potion===i.id?'selected':'')+'>'+esc(i.name)+' ('+Math.floor(i.system.charges/i.system.chargeCost)+')</option>').join("")+'</select>'+button("drink","Use Potion")+'</div>';
@@ -154,7 +157,7 @@ export function registerBattle(){
     const line=targetNames.length?'<span class="bb-foe">&rarr; '+esc(targetNames.slice(0,2).join(", "))+(targetNames.length>2?" +"+(targetNames.length-2):"")+'</span>':"";
     return '<div class="bb-entry"><button type="button" data-row="'+esc(v.id)+'" class="'+(v===c?"chosen ":"")+(now?"current":"")+'" '+(now?'aria-current="step" ':"")+(own?"":"disabled")+'><b>'+esc(s?.open&&own?preview.get(v.id)??"-":v.initiative??"-")+'</b>'+hudIdentity(v)+'<small>'+(now?'<strong class="bb-turn">Active turn</strong>':'')+esc(label)+line+'</small></button>'+aim+'</div>';
    }).join("");
-   const gmBar=gm()?'<footer>'+button("log","Combat Log")+button("rewards","End & Rewards")+(c?button("status","Morale / Status"):"")+(!s?button("open","Open declarations"):s.open?(!progress.declared?button("surprise","Surprise"):"")+button("monsters","Monster initiative")+button("begin","Begin turns","bb-main"):(plan(b.combatant)?.status==="pending"?button("retry","Retry current"):"")+button("next",b.turn===b.turns.length-1?"Next round":"Next turn","bb-main"))+'</footer>':"";
+   const gmBar=gm()?'<footer>'+button("log","Combat Log")+button("rewards","End & Rewards")+(c?button("status","Morale / Status"):"")+(!s?button("open","Open declarations"):s.open?(!progress.declared?button("surprise","Surprise"):"")+button("monsters","Monster initiative")+button("begin","Begin turns","bb-main"):(plan(b.combatant)?.status==="pending"&&!monsterAttack(b.combatant)?button("retry","Retry current"):"")+button("next",b.turn===b.turns.length-1?"Next round":"Next turn","bb-main"))+'</footer>':"";
    return '<div class="bb-body" data-stamp="'+esc(plan(c)?.stamp)+'" data-combat="'+esc(b.id)+'" data-key="'+esc(s?.key)+'" data-turn="'+esc(b.turn)+'" data-phase="'+(s?.open?"open":"closed")+'"><header>Round '+b.round+'<span>'+(!s?"Waiting for GM":s.open?"Declarations":"Turns")+'</span></header>'+summary+'<div class="bb-list">'+rows+'</div><small>Shift-click a crosshair for multiple targets.</small>'+(c?controls(c,s,this.spell,this.potion,this.level):'<p>Waiting for a character you control.</p>')+gmBar+'</div>';
   }
   _replaceHTML(html,content){
@@ -207,13 +210,17 @@ export function registerBattle(){
       if(cmd==="begin"&&s?.open)return await begin(b,resolve);
       if(cmd==="retry"&&s&&!s.open)return await execute(b,resolve);
       if(cmd==="next"&&s&&!s.open){
-       if(plan(b.combatant)?.status==="pending"&&!b.combatant.defeated&&!unable(b.combatant))throw Error("Current action still pending. Retry or clear it in the main tracker.");
+       if(plan(b.combatant)?.status==="pending"&&!b.combatant.defeated&&!unable(b.combatant))throw Error("Roll or clear the current action before advancing.");
        return await b.nextTurn();
       }
      }
      if(!can(c))return;
      if(el.dataset.row){this.selected=c.id;this.spell=null;this.level=0;return}
      const a=c.actor;
+     if(cmd==="rollMonster"&&gm()){
+      if(s?.open||b.combatant!==c||!monsterAttack(c)||plan(c).stamp!==root.dataset.stamp)throw Error("Turn changed.");
+      return await execute(b,resolve);
+     }
      if(cmd==="rollPlan"){
       if(s?.open||b.combatant!==c||!playerAttack(c)||plan(c).stamp!==root.dataset.stamp)throw Error("Turn changed.");
       return await dispatch(a,{name:"Attack"});
@@ -221,10 +228,10 @@ export function registerBattle(){
      if(cmd==="sheet")return a.sheet.render({force:true});
      if(cmd==="status"&&gm())return await manage(c);
      if(cmd==="delay"){if(plan(c)?.stamp!==root.dataset.stamp)throw Error("Declaration changed.");return await delay(c)}
-     if(cmd==="redirect"&&gm()){
+     if(cmd==="redirect"){
       if(game.user.targets.size!==1)throw Error("Select one combatant using the crosshair.");
       const token=[...game.user.targets][0];
-      if(!await foundry.applications.api.DialogV2.confirm({window:{title:"Change attack target"},content:"<p>"+esc(c.name)+" &rarr; "+esc(token.name)+"</p><p>Keep this initiative roll"+(s.open?".":". Use Retry current to resolve the attack.")+"</p>",defaultYes:false,rejectClose:false}))return;
+      if(!await foundry.applications.api.DialogV2.confirm({window:{title:"Change attack target"},content:"<p>"+esc(c.name)+" &rarr; "+esc(token.name)+"</p><p>Keep this initiative roll"+(s.open?".":". Check the new declared target before rolling.")+"</p>",defaultYes:false,rejectClose:false}))return;
       if(game.combat!==b||phase(b)?.key!==s.key||phase(b).open!==s.open||!game.user.targets.has(token)||game.user.targets.size!==1)throw Error("Round or target changed.");
       return await changeTarget(c,root.dataset.stamp,token);
      }
@@ -263,7 +270,7 @@ export function registerBattle(){
      }
      if(cmd==="other"||cmd==="stand")return await dispatch(a,{name:"Other",stand:cmd==="stand"});
      if(cmd==="aid")return await dispatch(a,{name:"First Aid"});
-     if(cmd==="attack"||cmd==="routine"){
+     if(cmd==="attack"||cmd==="moveAttack"||cmd==="routine"){
       if(game.user.targets.size!==1)throw Error("Target one token in the tracker or on the map.");
       if(cmd==="routine"){
        const select=root.querySelector("[data-routine]");
@@ -271,7 +278,7 @@ export function registerBattle(){
        if(!chosen||chosen.label!==select.selectedOptions[0].textContent)throw Error("Attack changed. Choose again.");
        return await dispatch(a,chosen.x);
       }
-      return await dispatch(a,{name:"Attack",routine:false,mode:"",weapon:"Melee",ac:10,bonus:0,side:"auto",height:"auto",screen:""});
+      return await dispatch(a,{name:"Attack",routine:false,moveAttack:cmd==="moveAttack",mode:"",weapon:"Melee",ac:10,bonus:0,side:"auto",height:"auto",screen:""});
      }
     }catch(err){ui.notifications.warn(err.message)}
     finally{this.busy=false;refresh()}
@@ -287,6 +294,7 @@ export function registerBattle(){
  for(const hook of ["combatTurnChange","updateCombat","createCombatant","deleteCombatant","updateCombatant","deleteCombat","updateToken","updateActor","createActiveEffect","updateActiveEffect","deleteActiveEffect","updateItem","createItem","deleteItem","targetToken","canvasReady","sightRefresh","deleteToken"])Hooks.on(hook,refresh);
  autoBattle(open);
  listenDelay();
+ listenRedirect();
  game.keybindings.register(ns,"battle",{name:"Battle Tracker",editable:[{key:"KeyB",modifiers:["Shift"]}],restricted:false,repeat:false,precedence:CONST.KEYBINDING_PRECEDENCE.PRIORITY,onDown:()=>{
   if(!game.ready||document.activeElement?.matches("input,textarea,select,[contenteditable=true]"))return false;
   if(panel?.rendered)panel.close();else open();
