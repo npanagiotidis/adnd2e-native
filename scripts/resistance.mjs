@@ -20,9 +20,12 @@ export function spellLevel(spell){
  const levels=byName.get(key(spell.name));
  return levels?.[spell.kind==="ranger"?"priest":spell.kind]??levels?.wizard??levels?.priest??0;
 }
+const mental=new Set(["weird","charm person","charm person or mammal","charm monster","mass charm","charm plants","suggestion","mass suggestion","command","confusion","chaos","emotion","fear","scare","spook","feeblemind","phantasmal killer","domination","magic jar","trap the soul","demand","geas","quest","esp","know alignment","detect lie","clairaudience","clairvoyance","hypnotism","hypnotic pattern","forget","otto's irresistible dance"]);
 export function immunityReason(a,b,spell,custom){
  const t=b.system.training??{},name=key(spell.name),level=spellLevel(spell);
  const matches=names=>names.includes(name)||!!spell.alias&&names.includes(key(spell.alias));
+ if(fourthEffect(b,"Mind Blank")&&(mental.has(name)||name==="symbol"&&["Discord","Fear","Hopelessness","Insanity","Persuasion"].includes(custom?.variant)))return "Mind Blank";
+ if(name==="maze"&&/minotaur/i.test([b.name,b.system.identity.race,t.creature].join(" ")))return "Minotaur";
  const immunity=fourthEffect(b,"Spell Immunity")?.getFlag("adnd2e-native","spellName");
  if(immunity&&level>0&&level<=4&&matches([key(immunity)]))return "Spell Immunity";
  if(level>0&&fourthEffect(b,"Anti-Magic Shell"))return "Anti-Magic Shell";

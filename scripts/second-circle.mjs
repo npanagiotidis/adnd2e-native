@@ -1,3 +1,4 @@
+import {ninthChoices} from "./ninth-circle.mjs";
 import {seventhChoices} from "./seventh-circle.mjs";
 import {sixthChoices} from "./sixth-circle.mjs";
 import {fifthChoices,fifthTarget} from "./fifth-circle.mjs";
@@ -69,7 +70,7 @@ export function installSecond(add){
 }
 
 export const choices={
- ...seventhChoices,...fifthChoices,...sixthChoices,
+ ...ninthChoices,...seventhChoices,...fifthChoices,...sixthChoices,
  "Spell Immunity":spellOptions,
  "Fire Shield":["Warm","Chill"],
  Emotion:["Courage","Fear","Friendship","Happiness","Hate","Hope","Hopelessness","Sadness"],
@@ -112,7 +113,7 @@ export function secondTarget(r,b,count){
   if(!/elf/i.test(id.race)&&!id.className.split("/").some(c=>classGroup(c)==="priest"))rule.save="";
  }
  if(name==="Forget"||name==="Irritation")rule.mod+=count===1?(name==="Forget"?-2:-3):count===2?-1:0;
- if(["Forget","Confusion","Chaos","Domination","Emotion","Fire Charm"].includes(name))rule.mod+=wisdom(score(b,"wisdom")).mind;
+ if(["Forget","Mass Charm","Confusion","Chaos","Domination","Emotion","Fire Charm"].includes(name))rule.mod+=wisdom(score(b,"wisdom")).mind;
  if(name.startsWith("Tasha")){
   if(int<=4)return null;
   rule.mod+=int<=7?-6:int<=12?-4:int<=14?-2:0;

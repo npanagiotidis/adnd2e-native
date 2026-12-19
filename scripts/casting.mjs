@@ -16,7 +16,7 @@ export function requirements(name,kind,id){
  const group=presets[kind==="wizard"?"wizard":"priest"];
  const code=Object.keys(group).find(k=>group[k].includes(name))??Object.keys(presets.wizard).find(k=>presets.wizard[k].includes(name))??"";
  const saved=setting()[id];
- return {components:saved?.components??code,focus:saved?.focus??["Emotion","Chant","Detect Magic","Hypnotic Pattern","Weird","Phantasmal Force"].includes(name)};
+ return {components:saved?.components??code,focus:saved?.focus??["Bigby's Crushing Hand","Emotion","Chant","Detect Magic","Hypnotic Pattern","Weird","Phantasmal Force"].includes(name)};
 }
 export async function configureCasting(s){
  check(game.user.isGM,"GM only.");
@@ -122,7 +122,7 @@ export async function dismiss(a,id){
  return ChatMessage.create({speaker:ChatMessage.getSpeaker({actor:a}),content:"End active spell",whisper:[game.user.id,game.users.activeGM.id],flags:{[ns]:{dismissSpell:{caster:a.uuid,id}}}});
 }
 export function dispelTarget(rank,other){return Math.max(2,Math.min(20,11+other-rank))}
-export async function dispel(a,b,rank,dice){
+export async function dispel(a,b,rank,dice,disjunction=false){
  // One check per casting on this target, including effects with several components.
  const groups=new Map();
  for(const e of b.effects){
@@ -141,15 +141,15 @@ export async function dispel(a,b,rank,dice){
   const original=data?.rank||caster?.system?.identity?.level;
   const target=dispelTarget(rank,original||rank);
   const title=b.name+" - "+(data?.name||effects[0].name);
-  const roll=own?null:await dice(a,"1d20","Dispel "+title+" - need "+target+"+");
-  const ok=own||roll>=target;
+  const roll=own||disjunction?null:await dice(a,"1d20","Dispel "+title+" - need "+target+"+");
+  const ok=disjunction||own||roll>=target;
   if(ok){
    for(const e of effects)await e.delete();
    if(data?.focus&&caster?.system.magic.focus===data.id&&!owned(caster,data.id).length){
     includeActor(caster);await caster.update({"system.magic.focus":""});
    }
   }
-  const check=own?"own spell, automatic":"caster level "+rank+" vs "+(original||"unknown (equal assumed)")+" / d20 "+roll+" vs "+target+"+";
+  const check=disjunction?"disjunction, automatic":own?"own spell, automatic":"caster level "+rank+" vs "+(original||"unknown (equal assumed)")+" / d20 "+roll+" vs "+target+"+";
   await note(a,title+" - "+check+" - "+(ok?"dispelled":"remains"));
  }
 }
@@ -167,7 +167,7 @@ export async function expireSpells(){
     const {advanceSpellDamage}=await import("./play.mjs");
     await advanceSpellDamage(b,e,data);
    }
-   if(!expired(data))continue;
+   if(!expired(data)||e.getFlag(ns,"cloudPending"))continue;
    await tracked(b,[],"Spell duration",async()=>{
     if(!b.effects.some(v=>v.id===e.id&&effectData(v)?.id===data.id)||!expired(data))return;
     if(data.name==="Delayed Blast Fireball"&&e.getFlag(ns,"blastTargets")){

@@ -114,7 +114,7 @@ export function equipmentAC(a,includeDex=true,opts={}){
  const base=a.system.combat.armorClass-(tech==="parry"?parryBonus(a):0);
  if(a.system.training.transformed)return base+dex;
  const shield=worn(a,"shield"),weapon=worn(a,"weapon");
- const bonus=tech==="shield"||!shield||opts.rear||opts.ignoreShield||weapon&&conflict(shield,weapon)?0:
+ const bonus=tech==="shield"||!shield||a.effects?.some(e=>e.active&&e.getFlag?.("adnd2e-native","kind")==="Otto's Irresistible Dance")||opts.rear||opts.ignoreShield||weapon&&conflict(shield,weapon)?0:
   shield.system.armorValue+Number(shield.system.shield==="Body"&&!!opts.projectile);
  const armorSpell=!item&&a.effects?.some(e=>e.active&&e.getFlag?.("adnd2e-native","kind")==="Armor");
  const bark=!item&&a.effects?.find(e=>e.active&&e.getFlag?.("adnd2e-native","kind")==="Barkskin");

@@ -83,6 +83,7 @@ export function saveBonus(a,k){
  const poison=k==="poison"&&["Human","Elf","Half-Elf"].includes(race)?constitution(con,false).poison:0;
  return poison+(className==="Paladin"?2:0)+(applies.includes(race)?(profile==="Deep Dwarf"?1:0)+[4,7,11,14,18].filter(n=>con>=n).length:0);
 }
+const dancing=a=>a.effects?.some(e=>e.active&&!e.duration?.expired&&e.getFlag?.("adnd2e-native","kind")==="Otto's Irresistible Dance");
 async function saving(a,k,bonus=0,nonmagical=false){
  bonus+=a.system.training.save+(nonmagical?0:saveBonus(a,k));
  const poison=k==="poison";
@@ -91,11 +92,11 @@ async function saving(a,k,bonus=0,nonmagical=false){
  if(!target){warn("Set the target's saving throw in Combat.");return null}
  const roll=await die("1d20 + ("+bonus+")");
  const natural=roll.dice[0].total;
- const ok=natural===20||(natural!==1&&roll.total>=target);
+ const ok=natural===20||(!dancing(a)&&natural!==1&&roll.total>=target);
  await post(a,roll,(poison?"Poison":saveNames[saves.indexOf(k)])+" save ≥ "+target+" • "+(ok?"Saved":"Failed"));
  return ok;
 }
-connect(preparedSpell,saving,(a,k,mod)=>({target:a.system.combat.saves[k==="poison"?"paralyzation":k],bonus:mod+(a.system.training.save??0)+saveBonus(a,k)}),trimDrainedSpells);
+connect(preparedSpell,saving,(a,k,mod)=>({target:dancing(a)?20:a.system.combat.saves[k==="poison"?"paralyzation":k],bonus:dancing(a)?0:mod+(a.system.training.save??0)+saveBonus(a,k)}),trimDrainedSpells);
 async function choose(a,key,value){
  const base=a.toObject().system;
  const id=base.identity;

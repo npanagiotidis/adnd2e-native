@@ -93,6 +93,8 @@ export async function configureRule(entry,rank,manual=false){
 
 export const stunDice=hp=>hp<=0||hp>90?null:hp<=30?"4d4":hp<=60?"2d4":"1d4";
 export const areaShapes={
+ "Power Word, Kill":["circle",10],Weird:["circle",20],"Mordenkainen's Disjunction":["aura",30],
+ "Mass Charm":["square",30],"Power Word, Blind":["circle",15],"Incendiary Cloud":["square",20],
  "Delayed Blast Fireball":["circle",20],"Reverse Gravity":["square",30],"Prismatic Spray":["spray",70,15],Confusion:["square",40],Sunray:["circle",5],"Holy Word":["aura",30],
  Chaos:["square",40],"Animal Growth":["square",20],"Insect Plague":["circle",90],Cloudkill:["line",20,40],
  "Produce Fire":["square",12],"Hold Plant":["square",40],Emotion:["square",20],Fumble:["square",30],"Fire Charm":["circle",15],

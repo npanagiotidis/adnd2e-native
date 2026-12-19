@@ -53,7 +53,7 @@ export function initiatives(b){
 export function surpriseResults(groups,rolls){
  const results=groups.map(({c,side,mod})=>{
   const total=rolls[side]+mod+dexterity(score(c.actor,"dexterity")).reaction;
-  return {c,side,total,surprised:total<=3};
+  return {c,side,total,surprised:total<=3&&!c.actor?.effects?.some(e=>e.active&&e.getFlag?.("adnd2e-native","foresight"))};
  });
  if(new Set(results.map(r=>r.side)).size>1&&results.every(r=>r.surprised))for(const r of results)r.surprised=false;
  return results;
