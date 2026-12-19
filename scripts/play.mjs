@@ -24,6 +24,7 @@ import {applyIllness,slowPoison,cureHidden,hiddenDisease} from "./afflictions.mj
 import {resolveRaven} from "./ravenloft.mjs";
 import {environmentAction,environmentRound} from "./environment.mjs";
 import {summonKind,planCompanion,createCompanions,routineAllowed} from "./companions.mjs";
+import {regeneratingDeath} from "./monster-auto.mjs";
 import {trackSummon} from "./history.mjs";
 import {resolveTurning,holyWater,flask} from "./turning.mjs";
 import {deal} from "./damage.mjs";
@@ -44,7 +45,7 @@ import {checkAid,firstAid,aidAction,bleedRound,isDead,reconcileHP} from "./dying
 import {markDeath,revivals,lifeView,lifeAction,planRevival,revive} from "./revival.mjs";
 import {castDefense,defenseView,shielded,magicImpact,imageTarget} from "./defenses.mjs";
 import {attackRequest,prepare,route,interrupt,register} from "./declarations.mjs";
-import {tracked,includeActor} from "./history.mjs";
+import {tracked,includeActor,queue} from "./history.mjs";
 import {attack} from "./attack.mjs";
 import {shockChance} from "./spells.mjs";
 import {areas,attackLimit,holdPenalty} from "./spells.mjs";
@@ -91,7 +92,7 @@ async function remove(b,id){
  return ids.length;
 }
 export function blocked(a){
- return unable(findMember(a))||a.system.training.bedDays>0||immobile(a)||afraid(a);
+ return a.type==="npc"&&isDead(a)||unable(findMember(a))||a.system.training.bedDays>0||immobile(a)||afraid(a);
 }
 const monsterApi=()=>({trim:trimSpells,kill:b=>markDeath(b,grant),save,stats:saveStats,grant,say,dice,adjust,interrupt,isDead,score:stat});
 export async function monsterControl(a,cmd){
@@ -112,7 +113,36 @@ export async function opportunityAttack(a,target,at){
 const environmentApi=()=>({grant,adjust,dice,say,blocked,isDead,markDeath});
 export const handleMount=(a,cmd,v)=>mountAction(a,cmd,v,environmentApi());
 export const handleEnvironment=(a,cmd,v)=>environmentAction(a,cmd,v,environmentApi());
+// An actor carries the phase of fractional attack rates across encounters.
+// 12 rounds cover half, third and quarter rates including Slow.
+const isWarrior=a=>a?.type==="character"&&a.system.identity?.className&&["Fighter","Paladin","Ranger"].some(k=>has(a,k));
+function attackOffset(t,id){
+ return ((t.aprOffset||0)+(t.aprCombat===id?0:t.aprRound||0))%12;
+}
+export function rememberAttackRound(combat,change){
+ if(!combat.started||game.user!==game.users?.activeGM||!Number.isInteger(change.round)||change.round<1)return;
+ const round=change.round,id=combat.id;
+ const actors=new Set(Array.from(combat.combatants,c=>c.actor).filter(isWarrior));
+ return queue(async()=>{
+  for(const a of actors){
+   const t=a.system.training;
+   if(t.aprCombat===id&&t.aprRound===round)continue;
+   await a.update({"system.training.aprCombat":id,"system.training.aprRound":round,"system.training.aprOffset":attackOffset(t,id)});
+  }
+ });
+}
 export function registerBleeding(){
+ // External token-bar edits bypass the normal damage and sheet handlers.
+ Hooks.on("updateActor",(a,patch)=>{
+  if(game.user!==game.users?.activeGM||a.type!=="npc"||a.system.resources.hitPoints.value>0||
+    (patch.system?.resources?.hitPoints?.value??patch["system.resources.hitPoints.value"])==null)return;
+  return queue(()=>reconcileHP(a,0,grant,markDeath)).catch(e=>ui.notifications.warn(e.message));
+ });
+ Hooks.on("updateCombat",(b,change)=>rememberAttackRound(b,change)?.catch(e=>ui.notifications.warn(e.message)));
+ Hooks.on("createCombatant",c=>{
+  const b=c.parent;
+  if(b===game.combat&&isWarrior(c.actor))return rememberAttackRound(b,{round:b.round})?.catch(e=>ui.notifications.warn(e.message));
+ });
  Hooks.on("updateCombat",(combat,change,options)=>bleedRound(combat,change,options,grant,markDeath).then(()=>tickInjuries(combat,change,options)).then(()=>environmentRound(combat,change,options,environmentApi())).then(()=>monsterRound(combat,change,options,monsterApi())).catch(e=>ui.notifications.warn(e.message)));
 }
 export function setSheetHP(a,value){
@@ -127,7 +157,8 @@ export function setSheetHP(a,value){
 }
 export async function adjust(a,b,amount,source=""){
  if(active(b,"Temporal Stasis")||active(b,"Imprisonment"))return say(a,b.name+" - suspended animation, HP unchanged.");
- if(amount>0&&isDead(b))return say(a,b.name+" - cannot heal the dead");
+ const returning=source==="regen"&&amount>0&&regeneratingDeath(b);
+ if(amount>0&&isDead(b)&&!returning)return say(a,b.name+" - cannot heal the dead");
  const hp=b.system.resources.hitPoints;
  requireThat(hp.max>0,"Set maximum HP on "+b.name);
  let absorbed=0;
@@ -163,6 +194,12 @@ export async function adjust(a,b,amount,source=""){
  if(b.system.monster&&source==="holy")patch["system.monster.holyLoss"]=Math.max(0,Math.min(hp.max-previous,holy)-delta);
  if(holy&&delta>0&&source!=="regen")patch["system.monster.holyLoss"]=Math.max(0,holy-delta);
  await b.update(patch);
+ if(returning&&b.system.resources.hitPoints.value>0){
+  await b.deleteEmbeddedDocuments("ActiveEffect",[returning.id]);
+  for(const c of game.combat?.combatants??[]){
+   if(c.actor?.uuid===b.uuid&&c.defeated)await c.update({defeated:false},{turnEvents:false});
+  }
+ }
  const armor=active(b,"Armor");
  if(delta<0&&armor&&Number.isFinite(armor.getFlag(ns,"remaining"))){
   const left=armor.getFlag(ns,"remaining")+delta;
@@ -188,9 +225,8 @@ function hd(b){return b.system.training.hd||level(b)}
 function undead(b){return b.system.training.creature==="Undead"}
 import {trainingFor} from "./proficiencies.mjs";
 import {worn} from "./items.mjs";
-export function playView(a,projectile=false){
+export function attackSchedule(a,projectile=false){
  const t=a.system.training;
- const weekly=Math.max(0,Math.ceil(classLevel(a,"Paladin")/5)-t.weekly);
  const warrior=["Fighter","Paladin","Ranger"].some(k=>has(a,k));
  const base=classLevel(a,"warrior")>=13?4:classLevel(a,"warrior")>=7?3:2;
  const attacks=warrior?base:2;
@@ -202,10 +238,24 @@ export function playView(a,projectile=false){
  const rate=w?.ranges&&(projectile||w.category!=="Melee")?({"1/3":2/3,"1/2":1,"1":2,"2":4,"3":6})[w.ranges.split(" ")[0]]:null;
  const routine=a.type==="npc"&&plan(findMember(a))?.x;
  const strikes=routine?.routine?routineChoice(a,routine).strikes.length:0;
- const maximum=attackLimit(strikes?2*strikes:t.transformed?2*t.formAttacks:training.rate??rate??attacks,round,speed);
+ const half=strikes?2*strikes:t.transformed?2*t.formAttacks:training.rate??rate??attacks;
+ const phase=isWarrior(a)&&game.combat?.started?attackOffset(t,game.combat.id):0;
+ const maximum=attackLimit(half,round+phase,speed);
  const used=key===t.round?t.strikes:0;
+ const remaining=Math.max(0,maximum-used);
+ const attackText=maximum+" attack"+(maximum===1?"":"s")+" this round · "+remaining+" left";
+ return {maximum,used,key,training,warrior,remaining,attackText};
+}
+export function warriorText(a){
+ if(!isWarrior(a)||!game.combat?.started)return "";
+ return attackSchedule(a,!!plan(findMember(a))?.x?.projectile).attackText;
+}
+export function playView(a,projectile=!!plan(findMember(a))?.x?.projectile){
+ const t=a.system.training;
+ const weekly=Math.max(0,Math.ceil(classLevel(a,"Paladin")/5)-t.weekly);
+ const schedule=attackSchedule(a,projectile);
  const race=family(a.system.identity.race);
- return {chargeMV:movement(a,"Charge"),withdrawMV:movement(a,"Withdraw"),fleeMV:movement(a,"Flee"),life:lifeView(a),...defenseView(a),temporary:["Aid","Vampiric Touch"].reduce((n,k)=>n+(active(a,k)?.getFlag(ns,"temporary")||0),0),weekly,warrior,maximum,used,key,training,combat:game.combat?.started,gm:game.user.isGM,
+ return {chargeMV:movement(a,"Charge"),withdrawMV:movement(a,"Withdraw"),fleeMV:movement(a,"Flee"),life:lifeView(a),...defenseView(a),temporary:["Aid","Vampiric Touch"].reduce((n,k)=>n+(active(a,k)?.getFlag(ns,"temporary")||0),0),weekly,...schedule,combat:game.combat?.started,gm:game.user.isGM,
   form:active(a,"shape")?.name,paladin:has(a,"Paladin"),quiet:["Elf","Halfling"].includes(race),
   canShape:has(a,"Druid")&&classLevel(a,"Druid")>=7,seeMagic:!!active(a,"Detect Magic"),psion:has(a,"Psionicist"),
   countersong:!!active(a,"Countersong"),diseased:!!affected(a,"disease").length,
@@ -386,7 +436,7 @@ export async function dispatch(a,x,area=false,attackTarget=null){
   requireThat(game.users.activeGM&&scene,"An active GM and scene are required.");
   return ChatMessage.create({speaker:{...ChatMessage.getSpeaker({actor:a}),scene:scene.id},content:esc("Action · "+action.name+" → "+(tokens.map(t=>t.name).join(", ")||a.name)),whisper:[game.users.activeGM.id,game.user.id],flags:{[ns]:{play:{...x,targets:tokens.map(t=>t.id)}}}});
  }
- return route(a,x,tokens,action.name,game.user.id,resolve);
+ return route(a,x,tokens,action.name,game.user.id,resolve,warriorText);
 }
 Hooks.on("createChatMessage",async (msg,options,userId)=>{
  if(game.user!==game.users.activeGM||msg.author?.id!==userId)return;
@@ -402,14 +452,14 @@ Hooks.on("createChatMessage",async (msg,options,userId)=>{
   if(x.id&&x.innate)throw Error("Invalid spell source.");
   if(self.includes(name)&&targets.length)throw Error("This spell targets its caster.");
   if(name==="Holy water"||name==="First Aid"||name==="Other"||name==="Attack"||x.id&&!(name==="Dispel Magic"&&targets.length>1)&&(summonKind(name)||fixed.has(name)||ruleFor(x.id))&&!["Know Alignment","Detect Magic"].includes(name)){
-   return await route(a,x,targets.map(t=>t.object??t),name,msg.author.id,resolve);
+   return await route(a,x,targets.map(t=>t.object??t),name,msg.author.id,resolve,warriorText);
   }
   const ok=await foundry.applications.api.DialogV2.confirm({window:{title:"Resolve action"},content:"<p>"+esc(a.name+" · "+name+(name==="Cure Blindness or Deafness"?" · "+x.condition:"")+(turn?" · "+turn.name:""))+"</p><p>"+esc(targets.map(t=>t.name).join(", ")||a.name)+"</p><p>Apply this action and spend its use?</p>",rejectClose:false});
   requireThat(ok,"Action declined");
-  await route(a,x,targets.map(t=>t.object??t),name,msg.author.id,resolve);
+  await route(a,x,targets.map(t=>t.object??t),name,msg.author.id,resolve,warriorText);
  }catch(e){await say(a,"Action · "+e.message,[game.user.id,msg.author.id])}
 });
-register(dispatch,resolve);
+register(dispatch,resolve,warriorText);
 export async function resolve(a,x,tokens,author=game.user.id){
  requireThat(!running.has(a.uuid),"Action already in progress.");
  running.add(a.uuid);
@@ -439,6 +489,7 @@ export async function resolve(a,x,tokens,author=game.user.id){
    const limit=attackLimit(strikes.length*2,game.combat?.round||1,speed);
    requireThat(limit>0,"No attacks available this round.");
    for(let i=0;i<limit;i++){
+    if(isDead(tokens[0].actor))break;
     const row=strikes[i%strikes.length];
     const hit={name:"Attack",weapon:"Melee",ac:10,bonus:row.bonus,mode:"",damageRoll:row.damage,criticalKind:row.criticalKind,criticalSize:row.criticalSize};
     await attack(a,hit,tokens,{...schedule,maximum:limit,used:i},adjust,row.name,injurySave,async()=>{

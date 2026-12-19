@@ -20,7 +20,8 @@ function snapshot(a){
  const durability=new Map(a.items.filter(i=>i.type==="weapon"||i.type==="armor").map(i=>[i.id,i.system.durability??10]));
  const weapons=new Map(a.items.filter(i=>i.type==="weapon").map(i=>[i.id,[i.system.equipped,!!i.system.ground,i.system.bag??""]]));
  const plans=new Map((game.combat?.combatants?.filter(c=>c.actor?.uuid===a.uuid)??[]).map(c=>[c.id,c.getFlag(ns,"plan")??null]));
- return {values,effects,ammo,durability,weapons,plans,scrolls,bindings};
+ const defeated=new Map((game.combat?.combatants?.filter(c=>c.actor?.uuid===a.uuid)??[]).map(c=>[c.id,!!c.defeated]));
+ return {values,effects,ammo,durability,weapons,plans,scrolls,bindings,defeated};
 }
 function diff(actor,before){
  const after=snapshot(actor);
@@ -35,7 +36,9 @@ function diff(actor,before){
  const weapons=[...before.weapons].filter(([id,v])=>after.weapons.has(id)&&!equal(v,after.weapons.get(id))).map(([id,v])=>[id,v,after.weapons.get(id)]);
  const declarations=[...before.plans].filter(([id,v])=>after.plans.has(id)&&v!==after.plans.get(id))
   .map(([id,v])=>[id,v,after.plans.get(id),game.combat.id,game.combat.getFlag(ns,"roundState")?.key]);
- return durability.length||bindings.length||scrolls.length||edits.length||effects.length||ammo.length||weapons.length||declarations.length?{uuid:actor.uuid,edits,effects,ammo,durability,weapons,declarations,scrolls,bindings}:null;
+ const defeats=[...before.defeated].filter(([id,v])=>after.defeated.has(id)&&v!==after.defeated.get(id))
+  .map(([id,v])=>[id,v,after.defeated.get(id),game.combat.id]);
+ return defeats.length||durability.length||bindings.length||scrolls.length||edits.length||effects.length||ammo.length||weapons.length||declarations.length?{uuid:actor.uuid,edits,effects,ammo,durability,weapons,declarations,defeats,scrolls,bindings}:null;
 }
 // Only one tracked operation runs at a time in the GM queue.
 let links,include,bonds;
@@ -72,7 +75,8 @@ async function restore(msg){
   const actor=await fromUuid(change.uuid);
   if(!actor||actor.documentName!=="Actor")throw Error("Actor no longer available.");
   const now=snapshot(actor);
-  const conflict=(change.declarations??[]).some(([id,,end,b,key])=>game.combat?.id!==b||game.combat.getFlag(ns,"roundState")?.key!==key||now.plans.get(id)!==end)
+  const conflict=(change.defeats??[]).some(([id,,end,b])=>game.combat?.id===b&&now.defeated.has(id)&&now.defeated.get(id)!==end)
+    ||(change.declarations??[]).some(([id,,end,b,key])=>game.combat?.id!==b||game.combat.getFlag(ns,"roundState")?.key!==key||now.plans.get(id)!==end)
     ||(change.bindings??[]).some(([id,old,end])=>!equal(now.bindings.get(id),end)||actor.items.some(i=>i.system.equipped&&(
       old[3]==="armor"&&i.type==="armor"&&!!i.system.shield===!!old[4]||
       old[3]==="armor"&&old[4]&&old[4]!=="Buckler"&&i.type==="weapon"&&i.system.twoHands||
@@ -101,7 +105,7 @@ async function restore(msg){
   }else await card.update({[path+"rows"]:data.rows.map((v,j)=>j===i?{...v,state:"Undone"}:v)});
  }
  for(const ref of undo.groups??[])await dismissGroup(ref.group,ref.owner);
- for(const {actor,edits,effects,ammo=[],durability=[],weapons=[],declarations=[],scrolls=[],bindings=[]} of plans){
+ for(const {actor,edits,effects,ammo=[],durability=[],weapons=[],declarations=[],defeats=[],scrolls=[],bindings=[]} of plans){
   for(const [id,value] of durability)await actor.items.get(id).update({"system.durability":value});
   for(const [id,old] of bindings)if(old[3]!=="weapon")await actor.items.get(id).update({"system.equipped":true});
   for(const [id,[name,charges,chargeMax,chargeCost,power]] of scrolls)await actor.items.get(id).update({name,"system.charges":charges,"system.chargeMax":chargeMax,"system.chargeCost":chargeCost,"system.power":power});
@@ -114,6 +118,11 @@ async function restore(msg){
   if(update.length)await actor.updateEmbeddedDocuments("ActiveEffect",update,{diff:false,recursive:false});
   if(add.length)await actor.createEmbeddedDocuments("ActiveEffect",add,{keepId:true});
   if(edits.length)await actor.update(Object.fromEntries(edits.map(([k,old])=>["system."+k,old])));
+  for(const [id,old,,b] of defeats){
+   if(game.combat?.id!==b)continue;
+   const c=game.combat.combatants.find(v=>v.id===id&&v.actor?.uuid===actor.uuid);
+   if(c)await c.update({defeated:old},{turnEvents:false});
+  }
   for(const [id,old] of declarations)await game.combat.combatants.get(id).update({["flags."+ns+".plan"]:old});
  }
  await msg.update({["flags."+ns+".undo"]:{done:true,changes:[]}});

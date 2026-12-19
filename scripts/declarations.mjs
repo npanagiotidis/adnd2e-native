@@ -97,7 +97,7 @@ export async function prepare(a,x,name){
  }
  return {...x,declare:s.key,time,label};
 }
-export function route(a,x,tokens,name,author,resolve){
+export function route(a,x,tokens,name,author,resolve,attackCount=()=>""){
  const c=member(a),b=c?.parent,s=state(b);
  if(x.rollPlan){
   const p=plan(c);
@@ -188,7 +188,8 @@ export function route(a,x,tokens,name,author,resolve){
    const data={stamp:foundry.utils.randomID?.(),mount:x.charge?mountId(a):null,key:s.key,round:b.round,status:"pending",x,author,label:x.moveAttack?"Move & Attack - "+label:label,gear:x.breath?JSON.stringify(breathPlan(a)):x.routine?JSON.stringify(sequence(a)):attack?gear(a,x):null,
     shieldId:move?.shield,targets:tokens.map(t=>[t.id,t.actor.uuid]),speed,mod,total:roll.total};
    await c.update({initiative:roll.total,[path]:JSON.stringify(data)},{turnEvents:false});
-   return roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML("Initiative · "+label+(water?" - Underwater +4":"")),
+   const count=attack&&x.technique!=="parry"&&attackCount(a);
+   return roll.toMessage({speaker:ChatMessage.getSpeaker({actor:a}),flavor:foundry.utils.escapeHTML("Initiative · "+data.label+(water?" - Underwater +4":"")+(count?" - "+count:"")),
     ...(c.hidden?{whisper:[game.user.id]}:{})});
   });
   check(!x.declare&&name!=="Other","Declarations closed.");
@@ -291,7 +292,7 @@ function button(root,title,fn){
  };
  root.append(btn);
 }
-export function register(dispatch,resolve){
+export function register(dispatch,resolve,warriorText=()=>""){
  Hooks.on("combatStart",openRound);
  Hooks.on("combatRound",openRound);
  Hooks.on("updateCombat",(b,change)=>{
@@ -328,6 +329,8 @@ export function register(dispatch,resolve){
    if(!c?.actor||!c.actor.isOwner||c.defeated)continue;
    const p=plan(c),root=bar(row.querySelector(".token-name"),p?(p.delayed?"Delay - ":"")+p.label+" · "+p.status+" · "+(s.open?p.total:c.initiative??"-"):"");
    if(stance(c)&&(!p||!p.x.charge&&!p.x.retreat))root.prepend(stance(c)+" · ");
+   const count=warriorText(c.actor);
+   if(count)bar(root,count);
    if(gm())button(root,"Morale / Status",()=>manage(c));
    if(p){
     if(!s.open&&gm()&&b.combatant===c&&monsterAttack(c,p))button(root,"Roll "+p.label,()=>{

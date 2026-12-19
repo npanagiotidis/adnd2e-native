@@ -45,7 +45,7 @@ function training(d){
  return '<div class="cb-totals" role="status">Weapon slots left '+p.wpLeft+' &middot; Nonweapon slots left '+p.nwLeft+' &middot; Shared INT slots '+p.left+'</div>'+
  '<small>Both counts include the shared INT slots. '+(!p.wpLeft||!p.nwLeft?'Remove a choice to free up spent slots.':'')+'</small><div class="cb-training"><section>'+
  '<h3>Weapon proficiencies</h3><div class="cb-line">'+label("Weapon","wp",p.choices.map(n=>opt(n,n)).join(""))+btn("train","Train","",!p.wpLeft||!p.choices.length)+'</div>'+
- p.trained.map(t=>row(t.name+(t.special?" / Specialist":""),(t.canSpecialize?btn("specialize","Specialize +"+t.extra,t.name,p.wpLeft<t.extra):t.special?btn("unspecialize","Undo specialty"):"")+btn("removeWP","Remove",t.name))).join("")+
+ p.trained.map(t=>row(t.name+(t.special?" / Specialist":""),(t.canSpecialize?btn("specialize","Specialize +"+t.extra,t.name,p.wpLeft<t.extra):t.special?btn("unspecialize","Undo specialty",t.name):"")+btn("removeWP","Remove",t.name))).join("")+
  '</section><section><h3>Nonweapon proficiencies</h3><div class="cb-line">'+label("Skill / cost","nw",choices.map(o=>opt(o.name,o.name+" / "+o.cost)).join(""))+'<label>Detail (optional)<input name="detail" maxlength="60" placeholder="Language, terrain..."></label>'+btn("learn","Learn","",!p.nwLeft)+'</div>'+
  p.known.map(t=>row(t.name+(t.detail?" / "+t.detail:"")+(t.free?" (free)":"")+(t.target!=null?" / "+t.target+" or less":""),(t.ability?btn("improve","+1",t.index,!p.nwLeft):"")+(t.rank?btn("decrease","-1",t.index):"")+(t.index>=0?btn("removeNW","Remove",t.index):""))).join("")+
  '</section></div><p>Unused slots remain available on your sheet. Training does not add items to your inventory.</p>';

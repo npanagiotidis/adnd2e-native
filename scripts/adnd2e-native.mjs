@@ -92,7 +92,7 @@ class AdndCharacterData extends foundry.abstract.TypeDataModel {
     });
     return {
       proficiencies:new fields.SchemaField({
-        weapons:new fields.ArrayField(text(),{initial:[]}),specialty:text(),
+        weapons:new fields.ArrayField(text(),{initial:[]}),specialty:text(),additionalSpecialties:new fields.ArrayField(text(),{initial:[]}),
         nonweapon:new fields.ArrayField(new fields.SchemaField({name:text(),detail:text(),rank:integer(0,{min:0})}),{initial:[]})
       }),
       training: new fields.SchemaField({
@@ -104,7 +104,7 @@ class AdndCharacterData extends foundry.abstract.TypeDataModel {
         energyLoss:new fields.ArrayField(new fields.ObjectField(),{initial:[]}),
         initialCon:integer(0,{min:0,max:25}),revived:integer(0,{min:0}),conLoss:integer(0,{min:0}),
         failedRevival:new fields.BooleanField({initial:false}),bedDays:integer(0,{min:0}),
-        magicalYears:integer(0,{min:0}),weekly:integer(),reactionRound:text(),reactions:integer(),naturalReach:integer(5,{min:0}),round:text(),strikes:integer(),song:text(),
+        magicalYears:integer(0,{min:0}),weekly:integer(),reactionRound:text(),reactions:integer(),naturalReach:integer(5,{min:0}),round:text(),strikes:integer(),aprCombat:text(),aprRound:integer(),aprOffset:integer(),song:text(),
         intent:new fields.BooleanField({initial:false}),
         formAttacks:integer(1,{min:1}),formDamage:text("1d6"),
         spentPSP:integer(0,{min:0}),stout:integer(-1),armor:text("Leather"),enemy:text(),creature:text(),summoned:text("No"),

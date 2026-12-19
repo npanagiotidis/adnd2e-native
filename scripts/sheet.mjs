@@ -214,7 +214,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
     if((key.startsWith("monster.")||["training.magicResistance","training.immuneThrough","training.spellImmunities"].includes(key))&&!game.user.isGM)throw Error("GM only.");
     if(key.startsWith("monster.damageRates."))return await this.document.update(ratePatch(key.split(".")[2],val));
     if(!el.checkValidity()||Number.isNaN(val)||key.startsWith("resources.coins.")&&!Number.isSafeInteger(val))throw Error("Check field value.");
-    if(key==="resources.hitPoints.value"&&this.document.type==="character")return await setSheetHP(this.document,val);
+    if(key==="resources.hitPoints.value")return await setSheetHP(this.document,val);
     if(["identity.level","identity.experience"].includes(key)&&!game.user.isGM)throw Error("GM only.");
     if(["identity.level","identity.experience"].includes(key)&&career(this.document).split)throw Error("Use the class rows in Character.");
     if(key==="identity.experience"){

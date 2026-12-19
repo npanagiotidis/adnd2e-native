@@ -278,7 +278,7 @@
 {{#if prof.choices.length}}<div class="row"><select aria-label="Weapon" data-pick="wp">{{#each prof.choices}}<option>{{this}}</option>{{/each}}</select>
 <button type="button" data-cmd="prof" data-arg="train">Train · 1 slot</button></div>{{/if}}
 {{#each prof.trained}}<div class="row"><strong>{{name}}</strong>{{#unless legal}}Restricted{{/unless}}
-{{#if special}}<b>Specialist</b>{{#if ../play.gm}}<button type="button" data-cmd="prof" data-arg="unspecialize">Undo specialty</button>{{/if}}{{/if}}
+{{#if special}}<b>Specialist</b>{{#if ../play.gm}}<button type="button" data-cmd="prof" data-arg="unspecialize" data-id="{{name}}">Undo specialty</button>{{/if}}{{/if}}
 {{#if canSpecialize}}<button type="button" data-cmd="prof" data-arg="specialize" data-id="{{name}}">Specialize · +{{extra}} slot(s)</button>{{/if}}
 {{#if ../play.gm}}<button type="button" data-cmd="prof" data-arg="removeWP" data-id="{{name}}">Remove</button>{{/if}}</div>{{/each}}
 <h2>Non-weapon · {{prof.nwLeft}} available</h2>
@@ -314,7 +314,7 @@
 <div class="row"><b>MV {{s.resources.movement}} · Initiative 1d10 + {{s.combat.weaponSpeed}} + ({{s.combat.initiativeModifier}})</b>
 <label>Base initiative modifier<input type="number" data-field="combat.initiativeModifier" value="{{base.combat.initiativeModifier}}"></label>
 <label>Years of magical aging<input type="number" min="0" data-field="training.magicalYears" value="{{base.training.magicalYears}}"></label></div>
-{{#if play.combat}}<div class="row"><b>{{play.used}} / {{play.maximum}} attacks this round</b><label><input type="checkbox" data-extra> Extra attack</label></div>{{/if}}
+{{#if play.combat}}<div class="row"><b>{{play.attackText}}</b><label><input type="checkbox" data-extra> Extra attack</label></div>{{/if}}
 <div class="pair">
 <label>THAC0<input data-field="combat.thac0" type="number" value="{{base.combat.thac0}}"></label>
 <label>Base AC before DEX<input data-field="combat.armorClass" type="number" value="{{base.combat.armorClass}}"></label>

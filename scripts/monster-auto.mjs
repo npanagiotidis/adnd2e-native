@@ -152,14 +152,17 @@ export async function morale(a,api){
  }
  return whisper(a.name+" - holds");
 }
+export function regeneratingDeath(a){
+ return a.system.monster?.trollRegen&&a.effects.find(e=>e.active&&e.getFlag(ns,"kind")==="dead"&&e.getFlag(ns,"cause")==="Zero HP");
+}
 export async function monsterRound(combat,change,options,api){
  if(!gm()||!combat.started||change.round!==combat.round||!Number.isInteger(change.round)||change.round<2||options?.direction===-1)return;
  const round=combat.round;
  for(const c of combat.combatants){
   const a=c.actor,m=a?.system.monster;
-  if(!isMonster(a)||c.defeated||!(m?.regen||m?.moraleAt))continue;
+  if(!isMonster(a)||c.defeated&&!regeneratingDeath(a)||!(m?.regen||m?.moraleAt))continue;
   await tracked(a,[],"Monster round "+round,async()=>{
-   if(!gm()||combat.round!==round||!combat.started||c.defeated||(!m.trollRegen&&hp(a).value<=0)||api.isDead(a))return;
+   if(!gm()||combat.round!==round||!combat.started||(!m.trollRegen&&hp(a).value<=0)||(c.defeated||api.isDead(a))&&!regeneratingDeath(a))return;
    const same=m.tickCombat===combat.id,wasLow=same&&m.wasLow;
    if(same&&m.tickRound>=round)return;
    const low=!!(hp(a).value>0&&m.moraleAt&&hp(a).max>0&&hp(a).value*100<=hp(a).max*m.moraleAt);

@@ -499,8 +499,16 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  delete game.combat;
  await play.setSheetHP(patient,-13);assert.ok(isDead(patient));await undo();
  await local("markDeath");assert.ok(isDead(patient));assert.equal(patient.effects.length,1);await undo();
- patient.type="npc";await damage(4);assert.ok(!isDead(patient));assert.equal(woundView(patient),null);
- console.log("Bleeding, First Aid, recovery, duplicate and reversed rounds, automatic death, undo and NPC exclusion OK");
+ patient.type="npc";patient.system.resources.hitPoints.value=4;
+ const row={actor:patient,id:"enemy",getFlag:()=>null,defeated:false,async update(p){Object.assign(this,p)}};
+ game.combat={id:"npc-death",combatants:[row],getFlag:()=>null};
+ await damage(4);assert.ok(isDead(patient));assert.equal(woundView(patient),null);
+ assert.equal(row.defeated,true);assert.equal(health(),0);
+ await undo();assert.equal(health(),4);assert.ok(!isDead(patient));assert.equal(row.defeated,false);
+ await play.setSheetHP(patient,-3);assert.ok(isDead(patient));assert.ok(row.defeated);
+ await undo();assert.equal(health(),4);assert.ok(!isDead(patient));assert.equal(row.defeated,false);
+ delete game.combat;
+ console.log("Bleeding, First Aid, recovery, duplicate and reversed rounds, automatic death, undo and NPC death and defeat OK");
 }
 {
  const {execute,plan}=await import("../scripts/declarations.mjs");
@@ -547,6 +555,32 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  gm.targets=[token,token];await assert.rejects(play.dispatch(helper,aid),/one other/);
  gm.targets=[{actor:helper}];await assert.rejects(play.dispatch(helper,aid),/one other/);
  console.log("Player First Aid, normal initiative, target lock, duplicate prevention, stale action, undo and out of combat OK");
+}
+{
+ const savedUsers=game.users,savedCombat=game.combat;
+ game.users={activeGM:game.user};
+ for(const [name,level,special,counts] of [
+  ["Fighter",1,true,[1,2]],["Fighter",7,false,[1,2]],["Paladin",7,false,[1,2]],["Ranger",7,false,[1,2]],
+  ["Fighter",1,false,[1,1]],["Fighter",7,true,[2,2]],["Fighter",13,true,[2,3]],["Ranger",13,false,[2,2]]
+ ]){
+  const hero=make("Warrior");
+  Object.assign(hero.system.identity,{className:name,level});
+  hero.system.proficiencies={weapons:["Long sword","Short sword"],specialty:special?"Short sword":"",additionalSpecialties:special?["Long sword"]:[],nonweapon:[]};
+  const item=structuredClone(catalog.find(i=>i.name==="Long sword"));item.system.equipped=true;hero.items=[item];
+  const combatants=[{actor:hero,getFlag:()=>null}];
+  for(const [id,round,index] of [["A",1,0],["A",2,1],["A",3,0],["B",1,1],["C",1,0],["C",2,1],["D",1,0]]){
+   const b=game.combat={id,round,started:true,combatants};
+   assert.equal(play.attackSchedule(hero).maximum,counts[index]);
+   await play.rememberAttackRound(b,{round});await play.rememberAttackRound(b,{round});
+   const v=play.attackSchedule(hero);
+   assert.equal(v.maximum,counts[index]);assert.equal(v.used,0);
+   assert.equal(play.warriorText(hero),counts[index]+" attack"+(counts[index]===1?"":"s")+" this round · "+counts[index]+" left");
+   hero.system.training.round=v.key;hero.system.training.strikes=1;
+   assert.equal(play.attackSchedule(hero).remaining,counts[index]-1);
+  }
+ }
+ game.users=savedUsers;game.combat=savedCombat;
+ console.log("Warrior APR: level, multiple specialties, round limits and new combat continuity OK");
 }
 {
  const {registerCriticals,damagePlan}=await import("../scripts/criticals.mjs");
@@ -1179,7 +1213,7 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  await run("surface");assert.equal(view().water,null);
  foe.type="npc";foe.system.monster={damageRates:{fire:50,acid:200,cold:0},regen:5,rout:"",tickRound:0,tickCombat:"",wasLow:false,holyLoss:0};
  const burn=(cmd,v={})=>play.handleEnvironment(foe,cmd,v);
- const combat=game.combat={id:"lava",started:true,round:1,combatants:[{actor:foe,id:"t",getFlag:()=>null}]};
+ const combat=game.combat={id:"lava",started:true,round:1,combatants:[{actor:foe,id:"t",getFlag:()=>null,async update(p){Object.assign(this,p)}}]};
  combat.combatants[0].parent=combat;
  rolls.push(9);await burn("oil");assert.equal(hp(foe),36);assert.equal(foe.system.training.exposureLoss,4);
  await assert.rejects(burn("advance"),/automatically/);
@@ -1203,8 +1237,8 @@ console.log("Revival limits, survival, elf eligibility, recovery, caster shock a
  for(const round of [5,6,7,7]){
   combat.round=round;
   await hooks.updateCombat(combat,{round},{});
-  assert.equal(hp(foe),round<7?-2:1);
+  assert.equal(hp(foe),round<7?-2:1);assert.equal(combat.combatants[0].defeated,round<7);
  }
- await undo();assert.equal(hp(foe),-2);
+ await undo();assert.equal(hp(foe),-2);assert.equal(combat.combatants[0].defeated,true);
  console.log("Environment: falling, swimming, breath, rescue, death, oil, burning, acid, temperature, regeneration, permissions and undo OK");
 }

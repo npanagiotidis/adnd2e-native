@@ -24,8 +24,16 @@ async function setWound(a,stable,grant,combat=game.combat,round=combat?.round){
  await announce(a,name+" ("+a.system.resources.hitPoints.value+" HP)");
 }
 export async function reconcileHP(a,previous,grant,markDeath,combat=game.combat,round=combat?.round){
- if(a.type!=="character"||isDead(a))return;
  const hp=a.system.resources.hitPoints;
+ if(a.type==="npc"){
+  if(hp.value>0||hp.max<=0||a.getFlag?.(ns,"partyVault"))return;
+  if(!isDead(a))await markDeath(a,grant,false,"Zero HP");
+  for(const c of combat?.combatants??[]){
+   if(c.actor?.uuid===a.uuid&&!c.defeated)await c.update({defeated:true},{turnEvents:false});
+  }
+  return;
+ }
+ if(a.type!=="character"||isDead(a))return;
  if(hp.value>0){
   if(status(a)){await clearWound(a);await announce(a,"Recovered consciousness")}
   return;

@@ -48,7 +48,7 @@ export function autoBattle(open){
  Hooks.on("canvasReady",()=>sync(game.combat));
 }
 import {readyPotion} from "./potions.mjs";
-import {dispatch,resolve,playView} from "./play.mjs";
+import {dispatch,resolve,playView,warriorText} from "./play.mjs";
 import {worn} from "./items.mjs";
 import {magicView,spellAction} from "./magic.mjs";
 import {movement,plan,unable,stance,manage,initiatives,rollSurprise} from "./tactics.mjs";
@@ -91,6 +91,8 @@ function controls(c,s,spell,potion,level){
  const targets=[...game.user.targets].filter(t=>game.user.isGM||!t.document.hidden&&t.isVisible&&!game.combat.turns.some(v=>v.token===t.document&&(v.hidden||v.visible===false))).map(t=>t.name);
  let html='<div class="bb-focus"><div><strong>'+esc(c.name)+'</strong><span>HP '+h.value+' / '+h.max+' &nbsp; AC '+a.system.combat.armorClass+' &nbsp; THAC0 '+a.system.combat.thac0+'</span></div>'+button("sheet","Sheet")+'</div>';
  html+='<div class="bb-targets"><span>Selected &middot; <b>'+esc(targets.join(", ")||"Use the crosshair or the map")+'</b></span>'+(game.user.targets.size?button("untarget","Clear targets"):"")+'</div>';
+ const count=!c.defeated&&warriorText(a);
+ if(count)html+='<p class="bb-plan">'+esc(count)+'</p>';
  const locked=declaredTargets(p);
  if(locked.length)html+='<p>Declared targets &middot; <b>'+esc(locked.join(", "))+'</b></p>';
  if(!s||c.defeated||unable(c))return html+'<p>'+esc(stance(c)||"No actions available")+'</p>';
@@ -154,8 +156,9 @@ export function registerBattle(){
     const label=v.defeated?"Defeated":own?stance(v)||(p?(p.delayed?"Delay / ":"")+p.label+" / "+p.status:s?.open?"Waiting":"Manual"):s?.open&&v.actor&&!unable(v)?(p?"Declared":"Waiting"):"";
     const now=s&&!s.open&&v===b.combatant;
     const targetNames=own?declaredTargets(p):[];
+    const count=own&&!v.defeated&&warriorText(v.actor);
     const line=targetNames.length?'<span class="bb-foe">&rarr; '+esc(targetNames.slice(0,2).join(", "))+(targetNames.length>2?" +"+(targetNames.length-2):"")+'</span>':"";
-    return '<div class="bb-entry"><button type="button" data-row="'+esc(v.id)+'" class="'+(v===c?"chosen ":"")+(now?"current":"")+'" '+(now?'aria-current="step" ':"")+(own?"":"disabled")+'><b>'+esc(s?.open&&own?preview.get(v.id)??"-":v.initiative??"-")+'</b>'+hudIdentity(v)+'<small>'+(now?'<strong class="bb-turn">Active turn</strong>':'')+esc(label)+line+'</small></button>'+aim+'</div>';
+    return '<div class="bb-entry"><button type="button" data-row="'+esc(v.id)+'" class="'+(v===c?"chosen ":"")+(now?"current":"")+'" '+(now?'aria-current="step" ':"")+(own?"":"disabled")+'><b>'+esc(s?.open&&own?preview.get(v.id)??"-":v.initiative??"-")+'</b>'+hudIdentity(v)+'<small>'+(now?'<strong class="bb-turn">Active turn</strong>':'')+esc(label)+(count?"<br>"+esc(count):"")+line+'</small></button>'+aim+'</div>';
    }).join("");
    const gmBar=gm()?'<footer>'+button("log","Combat Log")+button("rewards","End & Rewards")+(c?button("status","Morale / Status"):"")+(!s?button("open","Open declarations"):s.open?(!progress.declared?button("surprise","Surprise"):"")+button("monsters","Monster initiative")+button("begin","Begin turns","bb-main"):(plan(b.combatant)?.status==="pending"&&!monsterAttack(b.combatant)?button("retry","Retry current"):"")+button("next",b.turn===b.turns.length-1?"Next round":"Next turn","bb-main"))+'</footer>':"";
    return '<div class="bb-body" data-stamp="'+esc(plan(c)?.stamp)+'" data-combat="'+esc(b.id)+'" data-key="'+esc(s?.key)+'" data-turn="'+esc(b.turn)+'" data-phase="'+(s?.open?"open":"closed")+'"><header>Round '+b.round+'<span>'+(!s?"Waiting for GM":s.open?"Declarations":"Turns")+'</span></header>'+summary+'<div class="bb-list">'+rows+'</div><small>Shift-click a crosshair for multiple targets.</small>'+(c?controls(c,s,this.spell,this.potion,this.level):'<p>Waiting for a character you control.</p>')+gmBar+'</div>';

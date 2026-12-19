@@ -109,6 +109,8 @@ function limits(a){
   bonus:rows.length?intelligence(score(a,"intelligence")).languages:0};
 }
 const extraCost=name=>weapons.get(name)?.category==="Bow"?2:1;
+// Keep the first specialty in the original field for existing actors.
+const specialties=p=>[...new Set([p.specialty,...(p.additionalSpecialties??[])].filter(Boolean))];
 function entries(a,data){
  const b=limits(a),ranger=b.classes.includes("Ranger");
  const options=skills.map(s=>{
@@ -124,31 +126,35 @@ function entries(a,data){
   if(!s)return null;
   return {...s,...v,spent:s.cost+v.rank,target:s.ability?score(a,s.ability)+s.mod+v.rank:null};
  }).filter(Boolean);
- const wpUsed=data.weapons.length+(data.specialty?extraCost(data.specialty):0);
+ const selected=specialties(data);
+ const wpUsed=data.weapons.length+selected.reduce((sum,n)=>sum+extraCost(n),0);
  const nwUsed=known.reduce((n,v)=>n+v.spent,0);
  const left=b.bonus-Math.max(0,wpUsed-b.wp)-Math.max(0,nwUsed-b.nw);
- const trained=data.weapons.map(name=>({name,legal:legal(b.classes,name),special:data.specialty===name,
-  canSpecialize:a.system.identity.className==="Fighter"&&!data.specialty,extra:extraCost(name)}));
+ const trained=data.weapons.map(name=>({name,legal:legal(b.classes,name),special:selected.includes(name),
+  canSpecialize:a.system.identity.className==="Fighter"&&!selected.includes(name),extra:extraCost(name)}));
  const choices=weaponNames.filter(n=>legal(b.classes,n)&&!data.weapons.includes(n));
  return {...b,trained,choices,known,options,wpUsed,nwUsed,left,wpLeft:Math.max(0,b.wp-wpUsed)+left,nwLeft:Math.max(0,b.nw-nwUsed)+left,
-  invalid:left<0||trained.some(v=>!v.legal)||!!data.specialty&&!a.system.identity.dual&&a.system.identity.className!=="Fighter"};
+  invalid:left<0||trained.some(v=>!v.legal)||selected.some(n=>!data.weapons.includes(n))||selected.length>0&&!a.system.identity.dual&&a.system.identity.className!=="Fighter"};
 }
 export const proficiencyView=a=>entries(a,a.system.proficiencies);
 export function purchase(a,action,key,detail="",gm=false){
  const p=a.system.proficiencies;
- const data={weapons:[...p.weapons],specialty:p.specialty,nonweapon:p.nonweapon.map(({name,detail,rank})=>({name,detail,rank}))};
+ const data={weapons:[...p.weapons],specialty:p.specialty,additionalSpecialties:specialties(p).slice(1),nonweapon:p.nonweapon.map(({name,detail,rank})=>({name,detail,rank}))};
  const view=entries(a,data);
  const correction=gm&&["removeWP","removeNW","unspecialize","decrease"].includes(action);
  const v=view.known.find(x=>x.index===Number(key));
  detail=detail.trim().slice(0,60);
- if(action==="removeWP"&&gm){
-  data.weapons=data.weapons.filter(n=>n!==key);
-  if(data.specialty===key)data.specialty="";
- }else if(action==="unspecialize"&&gm)data.specialty="";
- else if(action==="removeNW"&&gm&&v&&v.index>=0)data.nonweapon.splice(v.index,1);
+ if(gm&&["removeWP","unspecialize"].includes(action)){
+  if(action==="removeWP")data.weapons=data.weapons.filter(n=>n!==key);
+  else if(!specialties(data).includes(key))throw Error("Choose a specialized weapon.");
+  const [first="",...rest]=specialties(data).filter(n=>n!==key);
+  data.specialty=first;data.additionalSpecialties=rest;
+ }else if(action==="removeNW"&&gm&&v&&v.index>=0)data.nonweapon.splice(v.index,1);
  else if(action==="decrease"&&gm&&v?.rank>0)data.nonweapon[v.index].rank--;
  else if(action==="train"&&view.choices.includes(key))data.weapons.push(key);
- else if(action==="specialize"&&view.trained.some(t=>t.name===key&&t.canSpecialize))data.specialty=key;
+ else if(action==="specialize"&&view.trained.some(t=>t.name===key&&t.canSpecialize)){
+  if(data.specialty)data.additionalSpecialties.push(key);else data.specialty=key;
+ }
  else if(action==="learn"&&view.options.some(o=>o.name===key&&!o.free)){
   if(detail&&!/^(Languages,|Riding,|Animal Training|Artistic Ability|Ancient History|Local History|Musical Instrument|Religion|Survival|Reading\/Writing)/.test(key))detail="";
   if(view.known.some(o=>o.name===key&&o.detail.toLowerCase()===detail.toLowerCase()))throw Error("Already learned. Use +1 to improve.");
@@ -184,7 +190,7 @@ export function trainingFor(a,item,projectile=false,pointBlank=false){
   const similar=related.some(set=>set.includes(name)&&trained.some(n=>set.includes(n)));
   return {...neutral,label:similar?"Related":"Untrained",hit:-(similar?Math.ceil(b.penalty/2):b.penalty)};
  }
- if(data.specialty!==name||!b.classes.includes("Fighter"))return {...neutral,label:"Proficient"};
+ if(!specialties(data).includes(name)||!b.classes.includes("Fighter"))return {...neutral,label:"Proficient"};
  const tier=classLevel(a,"Fighter")>=13?2:classLevel(a,"Fighter")>=7?1:0;
  const category=weapons.get(name)?.category??item.system.category;
  const melee=!projectile&&["Melee","Long sword","Short sword"].includes(category);
