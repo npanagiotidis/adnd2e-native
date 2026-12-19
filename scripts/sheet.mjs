@@ -1,3 +1,4 @@
+import {eligible as canBuildCharacter} from "./character-builder.mjs";
 import {encounter} from "./raven-encounters.mjs";
 import {bindMagicDrop} from "./magic-library.mjs";
 import {rechargeRows,requestRecharge} from "./recharge.mjs";
@@ -162,7 +163,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
   const r=a.items.get(id.raceItemId);
   const select=(name,issue="")=>({name,issue,selected:id.race===name||id.className===name||id.alignment===name});
   const prof=proficiencyView(a),brew=brewingEnabled(),creation=creationEnabled(),scribe=scribingEnabled();
-  return {...ctx,s,base,magicResistance:innateMR(a),career:career(a),advance:advancement(a),shield:worn(a,"shield")?.name,ammo:worn(a,"ammo")?.name,
+  return {...ctx,s,base,canBuild:this.isEditable&&canBuildCharacter(a),magicResistance:innateMR(a),career:career(a),advance:advancement(a),shield:worn(a,"shield")?.name,ammo:worn(a,"ammo")?.name,
    bodies:bodies.map(name=>({name,selected:name===s.training.criticalBody})),
    sizes:["T","S","M","L","H","G"].map(name=>({name,selected:name===s.training.size})),
    creation:creation&&a.type==="character"&&!a.isToken,research:researchView(a),scribe:scribe&&a.type==="character"&&!a.isToken,brew:brew&&a.type==="character"&&!a.isToken,itemSaves:itemSavesEnabled(),shopGM:game.user.isGM&&!a.isToken&&!a.hasPlayerOwner&&!a.getFlag?.("adnd2e-native","partyVault"),load:rules(a),npc:a.type==="npc",catalog:catalog.map(({name,type,system:v},index)=>({index,label:name+(v.quantity?" × "+v.quantity:"")+" · "+v.price*(v.quantity??1)/100+" gp"+(v.damageRoll?" · "+v.damageRoll+" / "+v.damageLarge:type==="armor"?" · "+(v.shield?"shield +":"AC ")+v.armorValue:"")})).filter(row=>equipmentAllowed(catalog[row.index])).sort((a,b)=>a.label.localeCompare(b.label)),
@@ -254,6 +255,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    const number=k=>Number(root.querySelector("[data-input='"+k+"']").value)||0;
    this.busy=true;
    try{
+    if(cmd==="character-builder")return await (await import("./builder-window.mjs")).openBuilder(a);
     if(cmd==="light")return await requestLight(a,arg,btn.dataset.scene,id);
     if(cmd==="mount"){
      const v=Object.fromEntries([...root.querySelectorAll("[data-ride]")].map(el=>[el.dataset.ride,el.type==="number"?el.valueAsNumber:el.type==="checkbox"?el.checked:el.value]));

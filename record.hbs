@@ -171,6 +171,7 @@
 {{/if}}
 <section data-page="Character">
 <h2>Character record</h2>
+{{#if canBuild}}<button type="button" class="cb-launch" data-cmd="character-builder"><i class="fa-solid fa-hat-wizard"></i> Character Builder</button>{{/if}}
 <div class="pair">
 <label>Race<select data-field="identity.race" {{#if career.dual}}disabled{{/if}}><option value="">Choose race</option>{{#each races}}<option value="{{name}}" {{#if selected}}selected{{/if}} {{#if issue}}disabled{{/if}}>{{name}}{{#if issue}} · {{issue}}{{/if}}</option>{{/each}}</select></label>
 <label>Alignment<select data-field="identity.alignment"><option value="">Choose alignment</option>{{#each aligns}}<option value="{{name}}" {{#if selected}}selected{{/if}} {{#if issue}}disabled{{/if}}>{{name}}{{#if issue}} · {{issue}}{{/if}}</option>{{/each}}</select></label>
