@@ -1,3 +1,4 @@
+import {bindSpellShortcuts} from "./spell-shortcuts.mjs";
 import {spellCards,quickKey,bindPlayer} from "./player-sheet.mjs";
 import {endTurn} from "./declarations.mjs";
 import {findMember} from "./tactics.mjs";
@@ -245,6 +246,7 @@ export class NativeSheet extends api.HandlebarsApplicationMixin(sheets.ActorShee
    }catch(err){warn(err.message);this.render({force:true})}
   };
   bindAttack(root,this.document);
+  if(this.isEditable)bindSpellShortcuts(root,this.document);
   if(ctx.playerSheet)bindPlayer(root,this.document,ctx.deck,this.spellFilters,this.isEditable);
   const technique=root.querySelector('[data-input="technique"]');
   if(technique){

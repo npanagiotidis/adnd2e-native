@@ -192,11 +192,12 @@
 <div class="spell-filter"><input type="search" data-spell-search placeholder="Find a spell" aria-label="Find a prepared spell">
 <select data-spell-level aria-label="Filter by spell level"><option value="">All levels</option>{{#each deck.levels}}<option value="{{this}}">Level {{this}}</option>{{/each}}</select>
 <b>{{magic.ready}} / {{magic.limit}} left</b></div>
+{{#if editable}}<small class="hotbar-tip">Drag the star to your hotbar for Cast, or drag Area or Counterspell for that action.</small>{{/if}}
 <p data-no-results hidden>No matching spells. Try another name or level.</p>
 {{#each deck.cards}}
 <article data-spell-row="{{id}}" class="ready-spell">
 <div class="spell-badge"><small>LV</small>{{level}}</div>
-<div class="spell-copy"><b>{{name}}</b> <span class="spell-qty">&times;{{qty}}</span>
+<div class="spell-copy">{{#if @root.playerSheet}}{{#if @root.editable}}<button type="button" class="spell-star" data-spell-star data-id="{{id}}" draggable="true" aria-label="Add {{name}} to hotbar" title="Drag {{name}} to the hotbar or click to add">&#9733;</button>{{/if}}{{/if}}<b>{{name}}</b> <span class="spell-qty">&times;{{qty}}</span>
 <div>{{#if @root.deck.multiple}}{{tradition}} &middot; {{/if}}{{#if aim}}{{aim}} &middot; {{/if}}{{#if hasTime}}Time {{time}}{{else}}Manual time{{/if}}{{#if components}} &middot; {{components}}{{/if}}{{#if focus}} &middot; Concentration{{/if}}</div></div>
 <div class="player-actions">
 {{#if counter}}<button type="button" data-magic="counter" data-id="{{id}}" data-fast-spell>Counterspell</button>{{/if}}
@@ -587,7 +588,7 @@
 <button type="button" data-magic="memorize" data-list="{{key}}" {{#if full}}disabled{{/if}}>Memorize</button></div>
 {{else}}<p>Learn a spell in the spellbook above.</p>{{/if}}{{/if}}
 {{#each prepared}}
-<div class="row"><span>{{name}} {{#if position}}<button type="button" data-cmd="spellInfo" data-arg="{{id}}">Details</button>{{/if}} <small>{{components}}{{#if focus}} &middot; Concentration{{/if}}</small> <b>× {{qty}}</b>{{#if hint}}<br><small>{{hint}}</small>{{/if}}</span>
+<div class="row"><span>{{#unless @root.magic.open}}{{#if @root.playerSheet}}{{#if @root.editable}}<button type="button" class="spell-star" data-spell-star data-id="{{id}}" draggable="true" aria-label="Add {{name}} to hotbar" title="Drag {{name}} to the hotbar or click to add">&#9733;</button>{{/if}}{{/if}}{{/unless}}{{name}} {{#if position}}<button type="button" data-cmd="spellInfo" data-arg="{{id}}">Details</button>{{/if}} <small>{{components}}{{#if focus}} &middot; Concentration{{/if}}</small> <b>× {{qty}}</b>{{#if hint}}<br><small>{{hint}}</small>{{/if}}</span>
 {{#if @root.magic.open}}<button type="button" data-magic="unprepare" data-id="{{id}}" aria-label="Remove one {{name}}">Remove</button>
 {{else}}{{#if @root.scribe}}{{#if canScribe}}<button type="button" data-cmd="scribe" data-arg="{{id}}">Scribe Scroll</button>{{/if}}{{/if}}{{#if @root.play.gm}}<button type="button" data-magic="casting" data-id="{{id}}">V/S/M</button>{{/if}}{{#if counter}}<small>Cast on selected creatures in one area. Counterspell targets one caster.</small><button type="button" data-magic="counter" data-id="{{id}}">Counterspell</button>{{/if}}{{#if configurable}}<button type="button" data-magic="configure" data-id="{{id}}">Rule</button>{{/if}}{{#if area}}<button type="button" data-magic="area" data-id="{{id}}">Area</button>{{/if}}<button type="button" data-magic="cast" data-id="{{id}}">{{#if auto}}Cast{{else}}Resolve with GM{{/if}}</button>{{/if}}</div>
 {{/each}}

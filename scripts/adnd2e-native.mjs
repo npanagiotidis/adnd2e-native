@@ -1,3 +1,4 @@
+import {registerSpellShortcuts} from "./spell-shortcuts.mjs";
 import {registerShortcuts} from "./attack-shortcuts.mjs";
 import {registerArtUpgrade} from "./art-upgrade.mjs";
 import {registerEquipment} from "./equipment-library.mjs";
@@ -272,6 +273,7 @@ Hooks.once("init", () => {
    if(loss>cap)(patch.system.training??={}).exposureLoss=cap;
   });
   registerShortcuts(dispatch);
+  registerSpellShortcuts();
   registerCompanions();
   registerTurning();
   registerItemSaves(linkSaveCard);
